@@ -28,6 +28,8 @@ It is one `index.html` file backed by a [Supabase](https://supabase.com) databas
 - **Manage Roster:** set each student's sash, exam-ready flag, and active status; rename students; or tick several students and set their sash in one step. Changes save instantly.
 - **Promote / Pass Exam:** records an exam, updates the sash, and issues a numbered certificate (`TKF-YYYY-NNN`).
 - **Dossier editing:** curriculum progress (not started / in progress / mastered), star ratings, chronicle notes, and QR-link copying.
+- **Sifu Toolbox (in each dossier):** record an exam (Physical Examination or the 20-question Written Examination), add merit points, record a stat, give an award or form certificate, add a credential, or write a chronicle note.
+- **Editable profile:** click the stance, hand-set (of 10), and sparring boxes to set them; toggle exam readiness; mark a student Youth or Adult. Youth/Adult is never shown on the public roster.
 - **Add Student:** adds a student with a starting sash.
 
 ---
@@ -49,7 +51,6 @@ sw.js                       Minimal service worker (makes the app installable; c
 icon-192.png, icon-512.png  App icons
 icon-192-maskable.png, icon-512-maskable.png   Android adaptive icons
 og-image.jpg                Share-preview image (1200×630) for texts and social media
-supabase/migrations/        SQL for the database, applied in filename order
 package.json                Vite dev scripts
 ```
 
@@ -69,7 +70,12 @@ Seven tables, all with row-level security:
 | `student_progress` | Per-student status for each curriculum item |
 | `journal_entries` | The Sifu's chronicle notes |
 | `exams` | Exam history (physical and written, with location) |
-| `certificates` | Issued certificates and lineage records |
+| `certificates` | Issued certificates (sash promotions and form certifications) |
+| `student_stats` | Personal stats over time (for example, horse-stance hold) |
+| `award_catalog` | The list of annual awards, special recognition, and form certifications |
+| `student_awards` | Awards given to each student |
+| `merit_events` | Merit points (attendance, tournaments, service) that earn stripes |
+| `credentials` | Memberships such as USAWKF Lifetime Member |
 
 Database functions: `get_student_dossier(token)`, `verify_certificate(code)`, and `next_cert_code()`.
 
@@ -88,11 +94,7 @@ Database functions: `get_student_dossier(token)`, `verify_certificate(code)`, an
 
 ### 1. Create the Supabase project
 
-Run each file in `supabase/migrations/` in filename order, using the Supabase **SQL Editor** (paste, then Run). Files already applied to your project do not need to be run again.
-
-The folder holds the schema, the security grants, the curriculum, and a safety backup step. The first load of student names is deliberately **not** in this repository, because it is student data. Add students with **Manage Roster** instead. A fresh install includes three fictional demo students (Marcus J., Aisha T., Daniel R.); deactivate or delete them.
-
-> Two migrations replace data: `curriculum_nov_2026` replaces the whole curriculum, which also clears saved progress ticks. Back up first if students already have progress.
+Create the tables and security rules in the Supabase **SQL Editor**. The database SQL is kept privately by the school and is intentionally **not** stored in this public repository.
 
 ### 2. Connect the app
 
@@ -160,12 +162,20 @@ Update both when the curriculum changes. Items marked "to be defined" appear on 
 
 ---
 
-## Roadmap / open items
+## Roadmap / to-do
 
-- Fill in the Blue, Green, and Brown sash combinations, drills, and QiGong that are still "to be defined"
-- Add recommended training timeframes for each sash
-- Add role levels beyond "signed in = full access" (for example, senior assistants)
-- Printable certificates and QR codes use the browser's print-to-PDF; there is no server-side PDF generation
+- Sash-by-sash curriculum section: ideas for more interactivity
+- Study guides for each exam: games, interactive media, and printable reading
+- Written exam: question bank and in-app practice (the 20-question score is recorded today)
+- Define the prerequisites for each form certification
+- Tune the merit point values and the stripe threshold (currently 100 points per stripe)
+- Automatic attendance check-in that awards points
+- More personal stats beyond the horse-stance hold
+- Decide where the USAWKF Lifetime Member credentials appear on the public site
+- Other Kong's Siu Lum Pai branches worldwide sharing the lineage (a future idea)
+- Fill in the Blue to Brown combinations, drills, and QiGong that are still "to be defined"
+- Recommended training timeframes for each sash
+- Role levels beyond "signed in = full access"
 
 ## Credits
 

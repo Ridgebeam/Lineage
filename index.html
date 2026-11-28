@@ -413,6 +413,16 @@ select.inp option{background:var(--obsidian-2)}
 .ro-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-left:8px solid var(--sc);border-radius:8px;background:var(--obsidian-2);margin-bottom:5px;flex-wrap:wrap}
 .ro-row b{font:600 14px Cinzel,serif;flex:1 1 110px}.ro-row .inp{width:auto;flex:0 0 130px;padding:5px 8px}.ro-row.off{opacity:.45}
 .ro-lab{font-size:12px;color:var(--silk-dim);white-space:nowrap}.ro-bulk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0;font-size:12px;color:var(--silk-dim)}.ro-bulk .inp{width:auto}
+
+.pips.ten{flex-wrap:wrap;max-width:150px}.pips.ten .pip{width:11px;height:11px}.pips.edit .pip{cursor:pointer}.pips.edit .pip:hover{box-shadow:0 0 0 2px var(--gold)}
+.badge{display:inline-block;padding:2px 9px;border-radius:12px;font:600 11px Inter,sans-serif;letter-spacing:.06em;border:1px solid var(--line);color:var(--silk-dim)}
+.badge.youth{color:#7fd0ff;border-color:#2b6fd0}.badge.adult{color:var(--gold-bright);border-color:var(--gold-dim)}
+.beltbar{height:26px;border-radius:6px;background:var(--sc);border:1px solid rgba(255,255,255,.25);display:flex;align-items:center;justify-content:flex-end;gap:5px;padding:0 12px;margin:14px 0 4px;box-shadow:inset 0 -6px 10px rgba(0,0,0,.25)}
+.stripe{width:7px;height:20px;background:linear-gradient(#f4d97a,#b8901f);border-radius:2px;box-shadow:0 0 4px rgba(0,0,0,.5)}
+.patches{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.patch{display:flex;align-items:center;gap:6px;padding:5px 11px 5px 8px;border-radius:20px;background:var(--obsidian-2);border:2px dashed var(--gold-dim);font:600 11px Inter,sans-serif;color:var(--silk)}.patch span{font-size:16px}
+.chain{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;align-items:center}.chain button{white-space:nowrap;background:none;border:1px solid var(--line);color:var(--silk-dim);border-radius:14px;padding:3px 10px;font:500 11px Inter,sans-serif}.chain i{color:var(--gold-dim);font-style:normal}
+.toolbox{display:flex;flex-wrap:wrap;gap:6px}.bar{height:8px;border-radius:5px;background:var(--obsidian-2);overflow:hidden}.bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--gold-dim),var(--gold-bright))}
+.statrow{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.05)}
 </style>
   <!-- Share preview (texts, Facebook, X, WhatsApp, etc.) -->
   <meta property="og:type" content="website">
@@ -734,8 +744,9 @@ async function loadLineage() {
 }
 
 async function loadStudentsForAdmin() {
-  const { data } = await db.from('students').select('*').order('first_name');
-  state.students = data || [];
+  const [{ data }, { data: pv }] = await Promise.all([db.from('students').select('*').order('first_name'), db.from('student_private').select('student_id, age_group')]);
+  const ag = {}; (pv || []).forEach(p => ag[p.student_id] = p.age_group);
+  state.students = (data || []).map(s => ({ ...s, age_group: ag[s.id] || null }));
 }
 
 /* ---------------- Lineage rendering ---------------- */
@@ -903,11 +914,13 @@ function paintRoster(){
     <b>${esc(s.first_name)} ${esc(s.last_initial)}.</b>
     <button class="icon-btn ro-ed" data-id="${s.id}" title="Edit name" aria-label="Edit name">✎</button>
     <select class="inp ro-sash" data-id="${s.id}">${SASHES.map(x => `<option${x === s.sash ? ' selected' : ''}>${x}</option>`).join('')}</select>
+    <select class="inp ro-age" data-id="${s.id}"><option value="">Age?</option><option${s.age_group === 'Youth' ? ' selected' : ''}>Youth</option><option${s.age_group === 'Adult' ? ' selected' : ''}>Adult</option></select>
     <label class="ro-lab"><input type="checkbox" class="ro-rd" data-id="${s.id}" ${s.attendance_ready ? 'checked' : ''}> Exam ready</label>
     <label class="ro-lab"><input type="checkbox" class="ro-ac" data-id="${s.id}" ${s.active ? 'checked' : ''}> Active</label></div>`).join('') || '<p class="hint">No students match.</p>';
   const R = $('roRows');
   R.querySelectorAll('.ro-sel').forEach(c => c.onchange = () => { c.checked ? ro.sel.add(c.dataset.id) : ro.sel.delete(c.dataset.id); paintRoster(); });
   R.querySelectorAll('.ro-sash').forEach(c => c.onchange = () => roSave([c.dataset.id], { sash: c.value }));
+  R.querySelectorAll('.ro-age').forEach(c => c.onchange = () => roSave([c.dataset.id], { age_group: c.value || null }));
   R.querySelectorAll('.ro-rd').forEach(c => c.onchange = () => roSave([c.dataset.id], { attendance_ready: c.checked }));
   R.querySelectorAll('.ro-ac').forEach(c => c.onchange = () => roSave([c.dataset.id], { active: c.checked }));
   R.querySelectorAll('.ro-ed').forEach(c => c.onclick = () => roEdit(c.dataset.id));
@@ -916,7 +929,9 @@ async function roSave(ids, patch){
   const prev = state.students.filter(s => ids.includes(s.id)).map(s => ({ ...s }));
   state.students.forEach(s => { if (ids.includes(s.id)) Object.assign(s, patch); });
   paintRoster();
-  const { data, error } = await db.from('students').update(patch).in('id', ids).select('id');
+  const { age_group, ...rest } = patch; let data, error;
+  if ('age_group' in patch) ({ data, error } = await db.from('student_private').update({ age_group }).in('student_id', ids).select('student_id'));
+  if (!error && Object.keys(rest).length) ({ data, error } = await db.from('students').update(rest).in('id', ids).select('id'));
   if (error || !data || data.length !== ids.length) {
     prev.forEach(p => Object.assign(state.students.find(s => s.id === p.id), p)); paintRoster();
     return toast('Could not save' + (error ? ': ' + error.message : ' — are you signed in as Sifu?'), true);
@@ -936,6 +951,163 @@ function roEdit(id){
   };
 }
 $('rosterBtn').addEventListener('click', () => { rosterMode = true; renderChamber(); });
+
+/* ---------------- Student profile: ratings, merit, stats, awards, Sifu Toolbox ---------------- */
+const EXAM_TYPES = { physical:{label:'Physical Examination'}, written:{label:'Written Examination',questions:20} };   // add new exam types here
+const STAT_TYPES = { horse_stance_seconds:{label:'Horse Stance Hold',unit:'sec',icon:'🐎'} };                           // add new stats here
+const MERIT_CATS = {attendance:{label:'Attendance',icon:'🗓'},tournament:{label:'Tournament',icon:'🏆'},service:{label:'Service',icon:'🤝'},leadership:{label:'Leadership',icon:'🧭'},spirit:{label:'Spirit',icon:'🔥'},other:{label:'Other',icon:'✦'}};
+const MERIT_PRESETS = [['Attended class','attendance',1,''],['Perfect attendance month','attendance',10,''],['Tournament participation','tournament',10,'Participation'],['Tournament — 3rd place','tournament',20,'3rd'],['Tournament — 2nd place','tournament',30,'2nd'],['Tournament — 1st place','tournament',50,'1st'],['Volunteer / service','service',10,'']];
+const STRIPE_POINTS = 100, AWARD_ICON = {annual:'🏅',special:'⭐',form_certificate:'📜'}, PLACE_ICON = {'1st':'🥇','2nd':'🥈','3rd':'🥉'};
+const todayISO = () => new Date().toISOString().slice(0, 10);
+const meritTotal = d => (d.merit || []).reduce((a, m) => a + (m.points || 0), 0);
+const fmtStat = (k, v) => STAT_TYPES[k]?.unit === 'sec' && v >= 60 ? `${Math.floor(v/60)}:${String(Math.round(v%60)).padStart(2,'0')}` : `${v}${STAT_TYPES[k]?.unit ? ' ' + STAT_TYPES[k].unit : ''}`;
+const pipsEdit = (key, n, max, ro) => `<div class="pips${max > 5 ? ' ten' : ''}${ro ? '' : ' edit'}" data-key="${key}">${Array.from({length:max}, (_, i) => `<span class="pip${i < n ? ' on' : ''}" data-i="${i}"></span>`).join('')}</div>`;
+function ageBadge(ag, ro) {
+  if (ro) return ag ? `<span class="badge ${ag.toLowerCase()}">${ag}</span>` : '';
+  return `<select id="ageSel" class="inp" style="width:auto;padding:2px 8px;font-size:11px;margin-left:6px"><option value="">Age group?</option><option${ag==='Youth'?' selected':''}>Youth</option><option${ag==='Adult'?' selected':''}>Adult</option></select>`;
+}
+function profileExtras(d) {
+  const s = d.student, n = Math.min(6, Math.floor(meritTotal(d) / STRIPE_POINTS));
+  const patches = [
+    ...(d.awards || []).map(a => ({ i: AWARD_ICON[a.kind] || '🏅', t: a.award_name + (a.year ? ' ’' + String(a.year).slice(2) : '') })),
+    ...(d.certificates || []).filter(c => c.certificate_type !== 'Sash Promotion').map(c => ({ i: '📜', t: c.certificate_type })),
+    ...(d.merit || []).filter(m => PLACE_ICON[m.placement]).map(m => ({ i: PLACE_ICON[m.placement], t: m.label || 'Tournament' })),
+  ];
+  return `<div class="beltbar" style="--sc:${SASH_HEX[s.sash] || '#999'}" title="${esc(s.sash)}${n ? ' · ' + n + ' stripe' + (n > 1 ? 's' : '') : ''}">${'<i class="stripe"></i>'.repeat(n)}</div>
+  <div class="patches">${patches.map(p => `<div class="patch"><span>${p.i}</span>${esc(p.t)}</div>`).join('') || '<span class="hint">Patches and awards appear here as they are earned.</span>'}</div>
+  <div class="hint" style="margin-top:12px">Lineage</div>
+  <div class="chain">${GENERATIONS.filter(g => g.gen <= 11).reverse().map((g, i, a) => `<button data-gen="${g.gen}">${esc(g.name.replace(/^Sifu /, ''))}</button>${i < a.length - 1 ? '<i>›</i>' : ''}`).join('')}</div>`;
+}
+const sifuToolboxHtml = ro => ro ? '' : `<div class="panel"><div class="section-title" style="margin-top:0">Sifu Toolbox</div><div class="toolbox">
+  <button class="btn btn-gold btn-sm" data-tool="exam">📝 Record Exam</button><button class="btn btn-gold btn-sm" data-tool="merit">＋ Merit Points</button>
+  <button class="btn btn-gold btn-sm" data-tool="stat">📏 Record Stat</button><button class="btn btn-gold btn-sm" data-tool="award">🏅 Award / Certificate</button>
+  <button class="btn btn-gold btn-sm" data-tool="cred">🪪 Add Credential</button><button class="btn btn-ghost btn-sm" data-tool="note">✎ Chronicle Note</button></div></div>`;
+function meritHtml(d, ro) {
+  const ev = d.merit || [], total = meritTotal(d), into = total % STRIPE_POINTS, by = {};
+  ev.forEach(m => by[m.category] = (by[m.category] || 0) + m.points);
+  return `<div class="panel"><div class="section-title" style="margin-top:0">Merit & Standing</div>
+  <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font:700 26px Cinzel,serif;color:var(--gold-bright)">${total} <small style="font:500 12px Inter,sans-serif">pts</small></span><span class="hint">${Math.floor(total / STRIPE_POINTS)} stripe(s) · ${STRIPE_POINTS - into} to the next</span></div>
+  <div class="bar" style="margin:8px 0 12px"><i style="width:${into / STRIPE_POINTS * 100}%"></i></div>
+  ${Object.entries(by).map(([c, v]) => { const m = MERIT_CATS[c] || MERIT_CATS.other; return `<div class="statrow"><span>${m.icon} ${m.label}</span><b>${v}</b></div>`; }).join('')}
+  ${ev.slice(0, 6).map(m => `<div class="statrow" style="color:var(--silk-dim)"><span>${fmtDate(m.event_date)} · ${esc(m.label || '')}${m.placement ? ' · ' + esc(m.placement) : ''}</span><span>+${m.points}${ro ? '' : ` <button class="icon-btn" data-delmerit="${m.id}" title="Remove" aria-label="Remove">✕</button>`}</span></div>`).join('') || '<p class="hint">No merit logged yet.</p>'}</div>`;
+}
+function statsHtml(d) {
+  const rows = d.stats || [];
+  return `<div class="panel"><div class="section-title" style="margin-top:0">Personal Stats</div>` + Object.entries(STAT_TYPES).map(([k, t]) => {
+    const r = rows.filter(x => x.stat_key === k).sort((a, b) => a.recorded_on < b.recorded_on ? -1 : 1);
+    if (!r.length) return `<p class="hint">${t.icon} ${t.label}: nothing recorded yet.</p>`;
+    const best = Math.max(...r.map(x => +x.value)), last = r[r.length - 1], W = 220, H = 40;
+    const pts = r.map((x, i) => `${r.length > 1 ? i * W / (r.length - 1) : W / 2},${H - 3 - (x.value / (best || 1)) * (H - 8)}`).join(' ');
+    return `<div class="statrow"><span>${t.icon} ${t.label}</span><span>Best <b style="color:var(--gold-bright)">${fmtStat(k, best)}</b> · Latest <b>${fmtStat(k, +last.value)}</b></span></div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:${H}px"><polyline fill="none" style="stroke:var(--gold)" stroke-width="2" points="${pts}"/></svg>
+    <div class="hint">${r.length} reading${r.length > 1 ? 's' : ''} · ${fmtDate(r[0].recorded_on)} → ${fmtDate(last.recorded_on)}</div>`;
+  }).join('') + `</div>`;
+}
+const awardsHtml = (d, certList) => `<div class="panel"><div class="section-title" style="margin-top:0">Awards & Certificates</div>
+  ${(d.awards || []).map(a => `<div class="exam-row"><span class="dt">${a.year || ''}</span><span class="sh" style="font-size:13px">${AWARD_ICON[a.kind] || '🏅'} ${esc(a.award_name)}</span><span style="color:var(--silk-dim);font-size:12.5px">${esc(a.notes || '')}</span></div>`).join('')}${certList}</div>`;
+const credsHtml = (d, ro) => { const c = d.credentials || []; if (!c.length && ro) return '';
+  return `<div class="panel"><div class="section-title" style="margin-top:0">Credentials & Memberships</div>${c.map(x => `<div class="exam-row"><span class="dt">${fmtDate(x.issued_on) || ''}</span><span class="sh" style="font-size:13px">${esc(x.organization)}</span><span style="color:var(--silk-dim);font-size:12.5px">${esc(x.credential)}${x.member_id ? ' · #' + esc(x.member_id) : ''}</span></div>`).join('') || '<p class="hint">No credentials recorded yet.</p>'}</div>`; };
+function examPanelsHtml(d, rowFn) {
+  const ex = d.exams || [], kinds = [...Object.keys(EXAM_TYPES), ...new Set(ex.map(e => e.exam_type || 'physical').filter(k => !EXAM_TYPES[k]))];
+  return kinds.map(k => { const t = EXAM_TYPES[k] || { label: k }, L = ex.filter(e => (e.exam_type || 'physical') === k).map(rowFn).join('');
+    return `<div class="panel"><div class="section-title" style="margin-top:0">${esc(t.label)} Archive${t.questions ? ` <small style="font-weight:400;color:var(--silk-dim)">· ${t.questions} questions</small>` : ''}</div>${L || '<p class="hint">Nothing recorded yet.</p>'}</div>`; }).join('');
+}
+async function saveProfile(patch) {
+  const d = state.dossier, prev = { ...d.profile }; Object.assign(d.profile, patch); drawDossier();
+  const { data, error } = await db.from('student_private').update(patch).eq('student_id', d.student.id).select('student_id');
+  if (error || !data || !data.length) { d.profile = prev; drawDossier(); return toast('Could not save' + (error ? ': ' + error.message : ' — are you signed in as Sifu?'), true); }
+  toast('Saved.');
+}
+async function saveStudent(patch) {
+  const d = state.dossier, prev = { ...d.student }; Object.assign(d.student, patch); drawDossier();
+  const { data, error } = await db.from('students').update(patch).eq('id', d.student.id).select('id');
+  if (error || !data || !data.length) { d.student = prev; drawDossier(); return toast('Could not save' + (error ? ': ' + error.message : ' — are you signed in as Sifu?'), true); }
+  const s = state.students.find(x => x.id === d.student.id); if (s) Object.assign(s, patch);
+  toast('Saved.'); loadLineage();
+}
+async function addRow(table, row, msg) {
+  const { error } = await db.from(table).insert({ student_id: state.dossier.student.id, ...row });
+  if (error) { toast('Could not save: ' + error.message, true); return false; }
+  closeModal(); toast(msg || 'Saved.'); openStudentDossier(state.dossier.student.id, false); return true;
+}
+const TOOLS = {
+  note: () => addChronicleNoteModal(),
+  exam() {
+    const s = state.dossier.student;
+    openModal('Record Exam', `<p class="modal-sub">${esc(s.first_name)} ${esc(s.last_initial)}. · ${esc(s.sash)} · records only (use Promote / Pass Exam to promote)</p>
+    <div class="field"><label>Exam</label><select id="exType" class="inp">${Object.entries(EXAM_TYPES).map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join('')}</select></div>
+    <div class="form-row"><div class="field"><label>Date</label><input id="exDate" type="date" class="inp" value="${todayISO()}"></div><div class="field"><label id="exScoreL">Score %</label><input id="exScore" type="number" min="0" class="inp"></div></div>
+    <div class="field"><label>Result</label><select id="exRes" class="inp"><option value="passed">Passed</option><option value="retest">Retest next period</option></select></div>
+    <div class="field"><label>Location</label><input id="exLoc" class="inp" value="Main Kwoon" maxlength="80"></div>
+    <div class="field"><label>Notes</label><textarea id="exNotes" class="inp"></textarea></div>
+    <button id="exGo" class="btn btn-gold" style="width:100%">Save Exam</button>`);
+    const sync = () => { const t = EXAM_TYPES[$('exType').value]; $('exScoreL').textContent = t.questions ? `Correct answers (of ${t.questions})` : 'Score % (optional)'; $('exScore').max = t.questions || 100; };
+    $('exType').onchange = sync; sync();
+    $('exGo').onclick = () => { const k = $('exType').value, t = EXAM_TYPES[k], sc = $('exScore').value;
+      if (t.questions && sc === '') return toast('Enter the number of correct answers.', true);
+      addRow('exams', { sash: s.sash, exam_type: k, exam_date: $('exDate').value, result: $('exRes').value, score: sc === '' ? null : parseInt(sc, 10), max_score: t.questions || null, location: $('exLoc').value.trim() || 'Main Kwoon', notes: $('exNotes').value.trim() || null }, 'Exam recorded.'); };
+  },
+  merit() {
+    openModal('Add Merit Points', `<div class="field"><label>Quick pick</label><select id="mPre" class="inp"><option value="">Custom…</option>${MERIT_PRESETS.map((p, i) => `<option value="${i}">${esc(p[0])} (+${p[2]})</option>`).join('')}</select></div>
+    <div class="field"><label>Category</label><select id="mCat" class="inp">${Object.entries(MERIT_CATS).map(([k, c]) => `<option value="${k}">${c.icon} ${c.label}</option>`).join('')}</select></div>
+    <div class="form-row"><div class="field"><label>Points</label><input id="mPts" type="number" class="inp" value="10"></div><div class="field"><label>Date</label><input id="mDate" type="date" class="inp" value="${todayISO()}"></div></div>
+    <div class="field"><label>Label</label><input id="mLbl" class="inp" maxlength="80" placeholder="e.g. Oklahoma Open — Forms"></div>
+    <div class="field"><label>Placement (tournaments)</label><select id="mPl" class="inp"><option value="">—</option><option>1st</option><option>2nd</option><option>3rd</option><option>Participation</option></select></div>
+    <button id="mGo" class="btn btn-gold" style="width:100%">Add Points</button>`);
+    $('mPre').onchange = () => { const p = MERIT_PRESETS[$('mPre').value]; if (!p) return; $('mLbl').value = p[0]; $('mCat').value = p[1]; $('mPts').value = p[2]; $('mPl').value = p[3]; };
+    $('mGo').onclick = () => { const pts = parseInt($('mPts').value, 10); if (!pts) return toast('Enter the points.', true);
+      addRow('merit_events', { category: $('mCat').value, points: pts, label: $('mLbl').value.trim() || null, placement: $('mPl').value || null, event_date: $('mDate').value }, 'Merit added.'); };
+  },
+  stat() {
+    openModal('Record Stat', `<div class="field"><label>Stat</label><select id="stK" class="inp">${Object.entries(STAT_TYPES).map(([k, t]) => `<option value="${k}">${t.icon} ${t.label} (${t.unit})</option>`).join('')}</select></div>
+    <div class="form-row"><div class="field"><label>Value</label><input id="stV" class="inp" placeholder="e.g. 90 or 1:30"></div><div class="field"><label>Date</label><input id="stD" type="date" class="inp" value="${todayISO()}"></div></div>
+    <div class="field"><label>Notes</label><input id="stN" class="inp" maxlength="120"></div>
+    <button id="stGo" class="btn btn-gold" style="width:100%">Save Reading</button>`);
+    $('stGo').onclick = () => { const raw = $('stV').value.trim(), v = raw.includes(':') ? raw.split(':').reduce((a, x) => a * 60 + parseFloat(x), 0) : parseFloat(raw);
+      if (!isFinite(v) || v < 0) return toast('Enter a number (or m:ss).', true);
+      addRow('student_stats', { stat_key: $('stK').value, value: v, recorded_on: $('stD').value, notes: $('stN').value.trim() || null }, 'Reading saved.'); };
+  },
+  async award() {
+    if (!state.catalog) { const { data } = await db.from('award_catalog').select('*').order('sort_order'); state.catalog = data || []; }
+    const G = [['annual', 'Annual Awards'], ['special', 'Special Recognition'], ['form_certificate', 'Form Certifications (issues a verifiable certificate)']];
+    openModal('Award / Certificate', `<div class="field"><label>Award</label><select id="awSel" class="inp">${G.map(([k, l]) => `<optgroup label="${l}">${state.catalog.filter(a => a.kind === k).map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>
+    <p id="awPre" class="hint" style="margin-bottom:10px"></p>
+    <div class="form-row"><div class="field"><label>Year</label><input id="awY" type="number" class="inp" value="${new Date().getFullYear()}"></div><div class="field"><label>Date</label><input id="awD" type="date" class="inp" value="${todayISO()}"></div></div>
+    <div class="field"><label>Notes</label><input id="awN" class="inp" maxlength="120" placeholder="Optional"></div>
+    <button id="awGo" class="btn btn-crimson" style="width:100%">Grant</button>`);
+    const cur = () => state.catalog.find(a => a.id === $('awSel').value);
+    const pre = () => { const a = cur(); $('awPre').textContent = a && a.kind === 'form_certificate' ? 'Prerequisites: ' + (a.prerequisite || 'to be defined (Sifu’s judgment for now)') : ''; };
+    $('awSel').onchange = pre; pre();
+    $('awGo').onclick = async () => {
+      const a = cur(), s = state.dossier.student;
+      if (a.kind === 'form_certificate') {
+        const { data: code, error } = await db.rpc('next_cert_code'); if (error) return toast('Could not issue: ' + error.message, true);
+        if (await addRow('certificates', { cert_code: code, student_name: `${s.first_name} ${s.last_initial}.`, sash: s.sash, certificate_type: a.name, issued_on: $('awD').value }, `Certificate ${code} issued.`)) showCertificate(code, true);
+      } else addRow('student_awards', { award_name: a.name, kind: a.kind, year: parseInt($('awY').value, 10) || null, awarded_on: $('awD').value, notes: $('awN').value.trim() || null }, 'Award granted.');
+    };
+  },
+  cred() {
+    openModal('Add Credential', `<div class="field"><label>Organization</label><input id="crO" class="inp" value="USAWKF" maxlength="80"></div>
+    <div class="field"><label>Credential</label><input id="crC" class="inp" value="Lifetime Member" maxlength="80"></div>
+    <div class="form-row"><div class="field"><label>Member ID</label><input id="crI" class="inp" maxlength="60"></div><div class="field"><label>Issued</label><input id="crD" type="date" class="inp"></div></div>
+    <button id="crGo" class="btn btn-gold" style="width:100%">Save Credential</button>`);
+    $('crGo').onclick = () => { const o = $('crO').value.trim(), c = $('crC').value.trim(); if (!o || !c) return toast('Organization and credential are required.', true);
+      addRow('credentials', { organization: o, credential: c, member_id: $('crI').value.trim() || null, issued_on: $('crD').value || null }, 'Credential saved.'); };
+  },
+};
+function wireDossierTools(d, ro) {
+  document.querySelectorAll('[data-gen]').forEach(b => b.onclick = () => openGenModal(GENERATIONS.find(g => g.gen === +b.dataset.gen)));
+  if (ro) return;
+  document.querySelectorAll('.pips.edit .pip').forEach(p => p.onclick = () => { const key = p.parentElement.dataset.key, i = +p.dataset.i, cur = d.profile[key] || 0; saveProfile({ [key]: i + 1 === cur ? i : i + 1 }); });
+  const rt = $('readyToggle'); if (rt) rt.onclick = () => saveStudent({ attendance_ready: !d.student.attendance_ready });
+  const ag = $('ageSel'); if (ag) ag.onchange = () => saveProfile({ age_group: ag.value || null });
+  document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => TOOLS[b.dataset.tool]());
+  document.querySelectorAll('[data-delmerit]').forEach(b => b.onclick = async () => {
+    if (!confirm('Remove this merit entry?')) return;
+    const { error } = await db.from('merit_events').delete().eq('id', b.dataset.delmerit);
+    if (error) return toast('Could not remove: ' + error.message, true);
+    toast('Removed.'); openStudentDossier(d.student.id, false); });
+}
 
 /* ---------------- Scroll animation ---------------- */
 $('sealBtn').addEventListener('click', () => {
@@ -990,18 +1162,23 @@ async function openStudentDossier(id, readonly) {
     // loaded via get_student_dossier elsewhere
     drawDossier(); return;
   }
-  const [{ data: stud }, { data: priv }, { data: prog }, { data: jrn }, { data: exm }, { data: cert }] = await Promise.all([
+  const [{ data: stud }, { data: priv }, { data: prog }, { data: jrn }, { data: exm }, { data: cert }, { data: sts }, { data: awd }, { data: mer }, { data: crd }] = await Promise.all([
     db.from('students').select('*').eq('id', id).maybeSingle(),
     db.from('student_private').select('*').eq('student_id', id).maybeSingle(),
     db.from('student_progress').select('*').eq('student_id', id),
     db.from('journal_entries').select('*').eq('student_id', id).order('created_at', { ascending: false }),
     db.from('exams').select('*').eq('student_id', id).order('exam_date', { ascending: false }),
     db.from('certificates').select('*').eq('student_id', id).order('issued_on', { ascending: false }),
+    db.from('student_stats').select('*').eq('student_id', id).order('recorded_on', { ascending: true }),
+    db.from('student_awards').select('*').eq('student_id', id).order('awarded_on', { ascending: false }),
+    db.from('merit_events').select('*').eq('student_id', id).order('event_date', { ascending: false }),
+    db.from('credentials').select('*').eq('student_id', id).order('issued_on', { ascending: false }),
   ]);
   if (!stud) { body.innerHTML = '<div class="panel empty">Student not found.</div>'; return; }
   state.dossier = {
     student: stud, profile: priv || {},
     progress: prog || [], journal: jrn || [], exams: exm || [], certificates: cert || [],
+    stats: sts || [], awards: awd || [], merit: mer || [], credentials: crd || [],
   };
   state.readOnly = false;
   state.currentStudentId = id;
@@ -1033,12 +1210,12 @@ function drawDossier() {
   (d.progress || []).forEach(p => { progMap[p.item_id] = p.status || (p.completed ? 'mastered' : 'not_started'); });
 
   const attrs = `
-    <div class="attr"><div class="label">Stances</div>${pips(d.profile.stances ?? 0)}</div>
-    <div class="attr"><div class="label">Hand Sets</div>${pips(d.profile.hand_sets ?? 0)}</div>
-    <div class="attr"><div class="label">Sparring</div>${pips(d.profile.sparring ?? 0)}</div>
+    <div class="attr"><div class="label">Stances</div>${pipsEdit('stances', d.profile.stances ?? 0, 5, ro)}</div>
+    <div class="attr"><div class="label">Hand Sets <span class="hint">(of 10)</span></div>${pipsEdit('hand_sets', d.profile.hand_sets ?? 0, 10, ro)}</div>
+    <div class="attr"><div class="label">Sparring</div>${pipsEdit('sparring', d.profile.sparring ?? 0, 5, ro)}</div>
     <div class="attr"><div class="label">Attendance Readiness</div>
-      <div class="val ${s.attendance_ready ? 'ready-yes' : 'ready-no'}" style="font-size:15px;margin-top:6px">
-        ${s.attendance_ready ? '✔ Exam Ready' : '○ Building Hours'}</div></div>`;
+      ${ro ? `<div class="val ${s.attendance_ready ? 'ready-yes' : 'ready-no'}" style="font-size:15px;margin-top:6px">${s.attendance_ready ? '✔ Exam Ready' : '○ Building Hours'}</div>`
+           : `<button class="btn btn-ghost btn-sm" id="readyToggle" style="margin-top:6px">${s.attendance_ready ? '✔ Exam Ready' : '○ Building Hours'}</button>`}</div>`;
 
   const journal = (d.journal || []).map(j => `
     <div class="note"><div class="when">${fmtTs(j.created_at)} · ${esc(j.author || 'Sifu')}
@@ -1048,12 +1225,9 @@ function drawDossier() {
 
   const examRow = (e) => `
     <div class="exam-row"><span class="dt">${fmtDate(e.exam_date)}</span><span class="sh">${esc(e.sash)}</span>
-    <span class="font-serif" style="color:var(--silk-dim);font-style:italic">${esc(e.notes || '')}${e.location ? ` <span style="font-size:11px;letter-spacing:.06em">· ${esc(e.location)}</span>` : ''}</span>
-    ${e.score ? `<span class="sc">${e.score}%</span>` : ''}</div>`;
-  const physExams = (d.exams || []).filter(e => (e.exam_type || 'physical') !== 'written').map(examRow).join('')
-    || '<p class="hint">No physical examinations recorded yet.</p>';
-  const writtenExams = (d.exams || []).filter(e => e.exam_type === 'written').map(examRow).join('')
-    || '<p class="hint">No written examinations recorded yet.</p>';
+    <span class="font-serif" style="color:var(--silk-dim);font-style:italic">${esc(e.notes || '')}${e.location ? ` <span style="font-size:11px;letter-spacing:.06em">· ${esc(e.location)}</span>` : ''}${e.result === 'retest' ? ' <span class="milestone-flag">Retest</span>' : ''}</span>
+    ${e.score != null ? `<span class="sc">${e.max_score ? `${e.score}/${e.max_score}` : `${e.score}%`}</span>` : ''}</div>`;
+  const examPanels = examPanelsHtml(d, examRow);
 
   const certList = (d.certificates || []).map(c => `
     <div class="exam-row"><span class="dt">${fmtDate(c.issued_on)}</span><span class="sh" style="font-size:13px">${esc(c.sash)}</span>
@@ -1067,15 +1241,17 @@ function drawDossier() {
         <div class="avatar">${esc((s.first_name || '?')[0])}</div>
         <div><h3>${esc(s.first_name)} ${esc(s.last_initial)}.</h3>
           <div class="meta"><span class="sash-chip" data-sash="${esc(s.sash)}">${esc(s.sash)}</span>
-          &nbsp;·&nbsp; Training since ${fmtDate(s.joined_at) || '—'}</div></div>
+          &nbsp;·&nbsp; Training since ${fmtDate(s.joined_at) || '—'} ${ageBadge(d.profile.age_group, ro)}</div></div>
         ${ro ? '<span class="readonly-pill">Read-Only · Student View</span>' : ''}
       </div>
       <div class="attr-grid">${attrs}</div>
+      ${profileExtras(d)}
       ${d.profile.sifu_notes ? `<div class="section-title">Sifu's Guidance</div>
         <div class="note"><div class="when">Personal instruction</div>${esc(d.profile.sifu_notes)}</div>` : ''}
       ${d.profile.bio ? `<p class="hint" style="margin-top:12px;font-family:'Cormorant Garamond',serif;font-size:16px;font-style:italic">${esc(d.profile.bio)}</p>` : ''}
     </div>
 
+    ${sifuToolboxHtml(ro)}${meritHtml(d, ro)}
     <div class="panel">
       <div class="section-title" style="margin-top:0">Training Chronicle</div>
       ${journal}
@@ -1090,20 +1266,11 @@ function drawDossier() {
       <div id="currList"></div>
     </div>
 
-    <div class="panel">
-      <div class="section-title" style="margin-top:0">Physical Examination Archive</div>
-      ${physExams}
-    </div>
+    ${examPanels}
 
-    <div class="panel">
-      <div class="section-title" style="margin-top:0">Written Examination Archive</div>
-      ${writtenExams}
-    </div>
-
-    <div class="panel">
-      <div class="section-title" style="margin-top:0">Certificates</div>
-      ${certList}
-    </div>`;
+    ${statsHtml(d)}
+    ${awardsHtml(d, certList)}
+    ${credsHtml(d, ro)}`;
 
   // sash tabs
   renderOverallBar(progMap);
@@ -1125,6 +1292,7 @@ function drawDossier() {
   document.querySelectorAll('[data-cert]').forEach(b => b.addEventListener('click', () => showCertificate(b.dataset.cert)));
   const noteBtn = $('addNoteBtn');
   if (noteBtn) noteBtn.addEventListener('click', addChronicleNoteModal);
+  wireDossierTools(d, ro);
 }
 
 function weightedPct(items, progMap) {
@@ -1326,7 +1494,7 @@ async function showCertificate(code, printable) {
       <p class="font-serif" style="font-style:italic;font-size:16px">This certifies that</p>
       <div class="cn-big">${esc(c.student_name)}</div>
       <p class="font-serif" style="font-style:italic;font-size:16px">having fulfilled every requirement of the examination,</p>
-      <div class="cn-sash">is raised to the rank of<br><span style="font-size:22px;color:#8b0000">${esc(c.sash)}</span></div>
+      <div class="cn-sash">${c.certificate_type === 'Sash Promotion' ? `is raised to the rank of<br><span style="font-size:22px;color:#8b0000">${esc(c.sash)}</span>` : `is hereby certified in<br><span style="font-size:22px;color:#8b0000">${esc(c.certificate_type)}</span>`}</div>
       <div class="cn-line">— ${esc(c.certificate_type)} · conferred ${fmtDate(c.issued_on)} —</div>
       <div class="cert-foot">
         <div class="sig">
