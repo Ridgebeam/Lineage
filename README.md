@@ -43,14 +43,17 @@ It is one `index.html` file backed by a [Supabase](https://supabase.com) databas
 ## Project structure
 
 ```
-index.html                    The entire app (markup, styles, scripts)
-supabase/migrations/          SQL for the database, applied in filename order
-.bolt/                        Project notes and config from the original scaffold
-  memory.md                   Design intent, decisions, and open questions
-package.json                  Vite dev scripts
+index.html                  The entire app (markup, styles, scripts)
+manifest.json               Install-as-app settings (name, colors, icons)
+sw.js                       Minimal service worker (makes the app installable; caches nothing)
+icon-192.png, icon-512.png  App icons
+icon-192-maskable.png, icon-512-maskable.png   Android adaptive icons
+og-image.jpg                Share-preview image (1200×630) for texts and social media
+supabase/migrations/        SQL for the database, applied in filename order
+package.json                Vite dev scripts
 ```
 
-The portraits and the family-tree chart are embedded in `index.html` as base64 images, so the app has no separate image files.
+The portraits and the family-tree chart are embedded in `index.html` as base64 images.
 
 ---
 
@@ -87,6 +90,8 @@ Database functions: `get_student_dossier(token)`, `verify_certificate(code)`, an
 
 Run each file in `supabase/migrations/` in filename order, using the Supabase **SQL Editor** (paste, then Run). Files already applied to your project do not need to be run again.
 
+The folder holds the schema, the security grants, the curriculum, and a safety backup step. The first load of student names is deliberately **not** in this repository, because it is student data. Add students with **Manage Roster** instead. A fresh install includes three fictional demo students (Marcus J., Aisha T., Daniel R.); deactivate or delete them.
+
 > Two migrations replace data: `curriculum_nov_2026` replaces the whole curriculum, which also clears saved progress ticks. Back up first if students already have progress.
 
 ### 2. Connect the app
@@ -117,7 +122,17 @@ Or simply open `index.html` in a browser.
 
 1. Push this folder to a GitHub repository.
 2. In the repo, go to **Settings → Pages**, choose **Deploy from a branch**, then select your main branch and the root folder.
-3. Your site appears at `https://YOUR-USERNAME.github.io/YOUR-REPO/` after a minute or two.
+3. Your site appears at `https://ridgebeam.github.io/Lineage/` after a minute or two.
+
+---
+
+## App icons & share preview
+
+**Installing:** on Android, use the Chrome menu → **Install app**. On iPhone, use Share → **Add to Home Screen**.
+
+**Changing the icons:** replace the four icon files keeping the same names, then bump the `?v=` number in `manifest.json` and in the icon links in `index.html`. Android caches installed icons, so remove the old home-screen icon, clear the site's data in Chrome, and install again. `chrome://webapks` in Android Chrome shows the update status of installed apps.
+
+**Changing the share preview:** replace `og-image.jpg` (1200×630, keep it under 300 KB so WhatsApp shows it) and bump the `?v=` on the `og:image` and `twitter:image` tags in `index.html`. Apps cache link previews. To refresh Facebook and most others, paste the link into the [Facebook Sharing Debugger](https://developers.facebook.com/tools/debug/) and click **Scrape Again**. Text messages may keep an old preview for a while.
 
 ---
 
