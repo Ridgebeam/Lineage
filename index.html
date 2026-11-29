@@ -489,6 +489,11 @@ select.inp option{background:var(--obsidian-2)}
       <div class="parchment-wrap">
         <div class="parchment">
           <div class="gen-cards" id="genCards"></div>
+          <div style="margin-top:30px;text-align:center">
+            <div class="gen-name" style="font-size:15px;letter-spacing:.18em">HOW WE TRAIN</div>
+            <p style="font-family:'Cormorant Garamond',serif;font-size:19px;line-height:1.5;margin:8px auto 12px;max-width:520px;color:#3a2410">Every student climbs nine sashes, each with a clear syllabus to understand, apply, and present. Exams are free. No one fails: you are told exactly what to refine and may retest at the next exam period with no penalty.</p>
+            <button class="btn btn-crimson btn-sm" id="howBtn">Read the full Path →</button>
+          </div>
           <p class="seal-hint" style="margin-top:26px">
             “The fist comes from the heart. Where the lineage stands, the student stands.”
           </p>
@@ -583,17 +588,17 @@ if (SUPABASE_URL.startsWith('http') && SUPABASE_ANON.length > 20) {
 /* ---------------- Constants ---------------- */
 const SASHES = ['White Sash','Gold Sash','Orange Sash','Purple Sash','Blue Sash','Green Sash','Brown Sash','Red Sash','Black Sash'];
 const GENERATIONS = [
-  { gen: 1, name: 'Chee Sin / Fong Win Chuen', role: 'Shaolin Temple · 1670s', vid: 'HG-LIN-001', note: 'Burned temple, wandering masters — the seed of southern boxing.' },
-  { gen: 2, name: 'Hung Hee Koon',        role: 'Founder, Hung Gar', vid: 'HG-LIN-002', note: 'Married Fong Wing-Cheun; named the style for his master.' },
-  { gen: 3, name: 'Tid Kiu Sam / Look Ah Choy', role: 'Disciples', vid: 'HG-LIN-003', note: 'Carried the art from Fa Shan into Guangdong.' },
-  { gen: 4, name: 'Wong Tai',             role: 'Disciple', vid: 'HG-LIN-004', note: 'First of the Wong family line.' },
-  { gen: 5, name: 'Wong Kei Ying',        role: 'One of the Ten Tigers', vid: 'HG-LIN-005', note: 'Iron bridge arms of Guangdong.' },
-  { gen: 6, name: 'Wong Fei Hung',        role: 'Grand Master', vid: 'HG-LIN-006', note: 'Poison-lion, tiger and crane — the symbol of the art.' },
-  { gen: 7, name: 'Lam Sai Wing',         role: 'Disciple', vid: 'HG-LIN-007', note: 'Butcher Lam; wrote the forms down for all generations.' },
-  { gen: 8, name: 'Lam Jo',               role: 'Grand Master · Hong Kong · nephew of Lam Sai Wing', vid: 'HG-LIN-008', note: 'Kept the flame through a century of change.' },
-  { gen: 9, name: 'Buck Sam Kong',        role: 'Grand Master · Los Angeles', vid: 'HG-LIN-009', note: 'Founder of Kong’s Siu Lum Pai Association; carried Hung Gar worldwide.' },
-  { gen: 10, name: 'Sifu Ray Hildreth',   role: 'Sifu · Tulsa, Oklahoma', vid: 'HG-LIN-010', note: 'Founder of the Academy of Self-Defense; brought the lineage to the American heartland.' },
-  { gen: 11, name: 'Sifu Kelan Hightower', role: 'Sifu, Tulsa Kung Fu', vid: 'HG-LIN-011', note: 'Keeper of the flame in Tulsa.' },
+  { gen: 1, name: 'Chee Sin / Fong Win Chuen', role: 'Shaolin Temple · 1670s', vid: 'HG-LIN-001', note: 'The Shaolin Temple root of our lineage, c. 1670s. By tradition, the monk Jee Sin Sim See taught Hung Hei-gun and Luk Ah-choi.' },
+  { gen: 2, name: 'Hung Hee Koon', role: 'Founder, Hung Gar', vid: 'HG-LIN-002', note: 'Founder of Hung Gar. By tradition he trained under Jee Sin at the Shaolin Temple and took the name Hung in honor of the first Ming emperor.' },
+  { gen: 3, name: 'Tid Kiu Sam / Look Ah Choy', role: 'Disciples', vid: 'HG-LIN-003', note: 'Luk Ah-choi (Look Ah Choy) taught Wong Tai and Wong Kei Ying. Tit Kiu Sam, one of the Ten Tigers of Canton, is honored for the Iron Wire tradition.' },
+  { gen: 4, name: 'Wong Tai', role: 'Disciple', vid: 'HG-LIN-004', note: 'A student of Luk Ah-choi and, in most accounts, the father of Wong Kei Ying, which makes him the first of the Wong family in this line.' },
+  { gen: 5, name: 'Wong Kei Ying', role: 'One of the Ten Tigers of Canton', vid: 'HG-LIN-005', note: 'Martial artist and physician, a student of Luk Ah-choi, and the father and first teacher of Wong Fei Hung.' },
+  { gen: 6, name: 'Wong Fei Hung', role: 'Grand Master', vid: 'HG-LIN-006', note: 'Physician and martial artist who systematised Hung Gar and choreographed its Tiger Crane Paired Form Fist.' },
+  { gen: 7, name: 'Lam Sai Wing', role: 'Disciple of Wong Fei Hung', vid: 'HG-LIN-007', note: 'A former pork butcher and senior student of Wong Fei Hung. He had many students and wrote three volumes on Hung Gar.' },
+  { gen: 8, name: 'Lam Jo', role: 'Grand Master · Hong Kong · nephew of Lam Sai Wing', vid: 'HG-LIN-008', note: 'Raised by his uncle Lam Sai Wing and trained as his successor; the last of the great masters of his generation.' },
+  { gen: 9, name: 'Buck Sam Kong', role: 'Grand Master · Los Angeles', vid: 'HG-LIN-009', note: 'Trained in Hong Kong under Lam Jo and opened his first training hall in Hawaii in 1963. In 1976 he moved to Los Angeles, bringing the lineage to the U.S. mainland. Founder of Kong’s Siu Lum Pai Association, with branches across the mainland, Mexico and Germany.' },
+  { gen: 10, name: 'Sifu Ray Hildreth', role: 'Sifu · Tulsa, Oklahoma', vid: 'HG-LIN-010', note: 'A student of Sifu Buck Sam Kong and the Sifu of Kelan Hightower. Founder of the Academy of Self-Defense in Tulsa, Oklahoma, certified 8th Degree in 2006 by the World Organization of Wushu Kung Fu Masters of Hong Kong.' },
+  { gen: 11, name: 'Sifu Kelan Hightower', role: 'Sifu, Tulsa Kung Fu', vid: 'HG-LIN-011', note: 'A student of Sifu Ray Hildreth and the Sifu of Tulsa Kung Fu.' },
   { gen: 12, name: 'Active Registered Students', role: 'The Living Lineage', vid: null, note: 'Click a card to read each student\u2019s record.' },
 ];
 
@@ -739,6 +744,8 @@ async function loadLineage() {
   if (error) console.warn(error);
   state.curriculum = curr || [];
   state.roster = studs || [];
+  const { data: ach } = await db.rpc('get_public_achievements');
+  state.ach = {}; (ach || []).forEach(a => { state.ach[a.id] = a; });
   if (!state.isAdmin && !state.readOnly && $('hallRes')) paintHall();
   renderLineageCards(studs || []);
 }
@@ -826,6 +833,7 @@ const SASH_HEX={'White Sash':'#f4f1ea','Gold Sash':'#d4af37','Orange Sash':'#e88
 const hall={q:'',sash:'All',view:'grid'};
 function drawHall(){
   $('chamberBody').innerHTML=`<div class="hall"><p class="hall-lede">Every student of the kwoon, by rank. Tap a name to see where they stand on the path.</p>
+  <div id="achWall" style="margin-bottom:14px"></div>
   <div class="rankbar" id="rankBar"></div>
   <div class="hall-tools"><input id="hallQ" class="inp" placeholder="Find a student…" autocomplete="off" value="${esc(hall.q)}"><div class="seg"><button data-v="grid">Hall</button><button data-v="ladder">Ladder</button></div></div>
   <div class="chips" id="hallChips"></div><div id="hallRes"></div>
@@ -836,12 +844,15 @@ function drawHall(){
 }
 function paintHall(){
   const R=state.roster||[],q=hall.q.trim().toLowerCase(),cnt=s=>R.filter(x=>x.sash===s).length;
+  if ($('achWall')) $('achWall').innerHTML = achWallHtml();
   $('rankBar').innerHTML=SASHES.map(s=>cnt(s)?`<i style="flex:${cnt(s)};background:${SASH_HEX[s]}" title="${s}: ${cnt(s)}"></i>`:'').join('');
   $('hallChips').innerHTML=['All',...SASHES].map(s=>`<button class="chip${hall.sash===s?' on':''}" data-s="${s}" style="--sc:${SASH_HEX[s]||'#d4af37'}"><i></i>${s==='All'?'All ('+R.length+')':s.replace(' Sash','')+' ('+cnt(s)+')'}</button>`).join('');
-  $('hallChips').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{hall.sash=b.dataset.s;paintHall()});
+  const nAch=R.filter(s=>achN(s.id)>0).length;
+  if(nAch)$('hallChips').insertAdjacentHTML('beforeend',`<button class="chip${hall.only?' on':''}" data-only="1" style="--sc:#d4af37"><i></i>🏅 With achievements (${nAch})</button>`);
+  $('hallChips').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{if(b.dataset.only){hall.only=!hall.only}else{hall.sash=b.dataset.s}paintHall()});
   document.querySelectorAll('.seg button').forEach(b=>b.classList.toggle('on',b.dataset.v===hall.view));
-  const list=R.filter(s=>(hall.sash==='All'||s.sash===hall.sash)&&(s.first_name+' '+s.last_initial).toLowerCase().includes(q));
-  const tile=s=>`<button class="tile" data-id="${s.id}" style="--sc:${SASH_HEX[s.sash]||'#999'}"><span class="belt"></span><b>${esc(s.first_name)} ${esc(s.last_initial)}.</b><small>${esc(s.sash)}${s.attendance_ready?' · ✔ ready':''}</small></button>`;
+  const list=R.filter(s=>(hall.sash==='All'||s.sash===hall.sash)&&(!hall.only||achN(s.id)>0)&&(s.first_name+' '+s.last_initial).toLowerCase().includes(q));
+  const tile=s=>`<button class="tile" data-id="${s.id}" style="--sc:${SASH_HEX[s.sash]||'#999'}"><span class="belt"></span><b>${esc(s.first_name)} ${esc(s.last_initial)}.</b><small>${esc(s.sash)}${s.attendance_ready?' · ✔ ready':''}${achN(s.id)?' · 🏅'+achN(s.id):''}</small></button>`;
   $('hallRes').innerHTML=!list.length?'<p class="hint" style="text-align:center;margin-top:16px">No students to show.</p>'
    :hall.view==='grid'?`<div class="tiles">${list.map(tile).join('')}</div>`
    :`<div class="ladder">${[...SASHES].reverse().map(sa=>{const m=list.filter(s=>s.sash===sa);return `<div class="rung${m.length?'':' dim'}" style="--sc:${SASH_HEX[sa]}"><div class="rung-h">${sa}<em>${m.length}</em></div><div class="rung-b">${m.map(tile).join('')}</div></div>`}).join('')}</div>`;
@@ -852,6 +863,7 @@ function openStudentPublic(s){
   openModal(`${s.first_name} ${s.last_initial}.`,`<p class="modal-sub">Registered Student · Tulsa Kung Fu</p>
   <div class="path">${SASHES.map((x,k)=>`<div class="step${k<i?' done':''}${k===i?' now':''}" style="--sc:${SASH_HEX[x]}"><i></i>${x.replace(' Sash','')}</div>`).join('')}</div>
   <p style="font-family:'Cormorant Garamond',serif;font-size:19px;margin-top:14px">Current rank: <b style="color:var(--gold-bright)">${esc(s.sash)}</b>${s.attendance_ready?' — <span class="ready-yes">✔ Exam Ready</span>':''}</p>
+  ${achItems(s.id).length ? `<div class="section-title" style="margin-top:14px">Achievements</div>${achItems(s.id).map(x => `<div class="statrow"><span>${x.icon} ${esc(x.title)}</span><span style="color:var(--silk-dim)">${fmtDate(x.date)}</span></div>`).join('')}` : ''}
   <p class="hint" style="margin-top:10px">Full dossiers are private. Students open their own record with the QR code on their membership card or bag tag.</p>
   <button class="btn btn-ghost btn-sm" style="margin-top:12px" onclick="closeModal();openPath('${s.sash}')">View the ${esc(s.sash)} curriculum</button>`);
 }
@@ -1108,6 +1120,15 @@ function wireDossierTools(d, ro) {
     if (error) return toast('Could not remove: ' + error.message, true);
     toast('Removed.'); openStudentDossier(d.student.id, false); });
 }
+
+/* ---------------- Public Hall of Achievements + How We Train ---------------- */
+const achItems = id => { const a = (state.ach || {})[id]; return a ? [...a.awards.map(x => ({ ...x, icon: AWARD_ICON[x.kind] || '🏅' })), ...a.certificates.map(x => ({ ...x, icon: '📜' }))].sort((p, q) => p.date < q.date ? 1 : -1) : []; };
+const achN = id => achItems(id).length;
+function achWallHtml() {
+  const all = Object.values(state.ach || {}).flatMap(a => achItems(a.id).map(x => ({ ...x, who: `${a.first_name} ${a.last_initial}.` }))).sort((p, q) => p.date < q.date ? 1 : -1).slice(0, 8);
+  return all.length ? `<div class="panel"><div class="section-title" style="margin-top:0">Hall of Achievements</div>${all.map(x => `<div class="statrow"><span>${x.icon} <b>${esc(x.who)}</b> · ${esc(x.title)}</span><span style="color:var(--silk-dim)">${fmtDate(x.date)}</span></div>`).join('')}</div>` : '';
+}
+$('howBtn').addEventListener('click', () => openPath('White Sash'));
 
 /* ---------------- Scroll animation ---------------- */
 $('sealBtn').addEventListener('click', () => {
@@ -1539,11 +1560,12 @@ async function runVerify() {
       <div class="stamp ok">VERI-<br>FIED</div>
       <p style="font-family:'Cinzel',serif;color:var(--gold-bright);letter-spacing:.1em">${esc(data.student_name)}</p>
       <div class="verify-fields">
-        <div class="vf"><b>Rank</b><span>${esc(data.sash)}</span></div>
+        <div class="vf"><b>${/^Lineage Record/.test(data.certificate_type) ? 'Role' : 'Rank'}</b><span>${esc(data.sash)}</span></div>
         <div class="vf"><b>Type</b><span>${esc(data.certificate_type)}</span></div>
         <div class="vf"><b>Issued</b><span>${fmtDate(data.issued_on)}</span></div>
         <div class="vf"><b>Registry ID</b><span>${esc(data.cert_code)}</span></div>
       </div>
+      ${data.note ? `<p style="font-family:'Cormorant Garamond',serif;font-size:18px;margin-top:12px">${esc(data.note)}</p>` : ''}
       <p class="hint" style="margin-top:12px">This record is permanently inscribed in the Tulsa Kung Fu registry and cannot be forged or altered.</p>
     </div>`;
 }
@@ -1574,5 +1596,6 @@ else boot();
     navigator.serviceWorker.register('./sw.js');
   }
 </script>  
+<div style="text-align:center;font-size:10px;opacity:.45;padding:18px 0 28px;letter-spacing:.08em">BUILD 2026-11-28 · HALL OF ACHIEVEMENTS</div>
 </body>
 </html>

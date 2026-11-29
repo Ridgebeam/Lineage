@@ -14,7 +14,7 @@ It is one `index.html` file backed by a [Supabase](https://supabase.com) databas
 |---|---|---|
 | **Lineage Scroll** | Everyone | An animated sealed gate that opens into a twelve-generation scroll, from the Shaolin Temple to the students of Tulsa. Click a master for their biography and portrait. A button opens the original family-tree chart. |
 | **The Path** | Everyone | The school's progression philosophy (free exams, no failing, rank advancement options) and an interactive browser for all nine sashes and their curriculum. |
-| **Inner Chamber** | Everyone, students, Sifu | **Public:** the Training Hall, a searchable roster with sash colors, shown as tiles or as a rank ladder. **Student (QR link):** a private, read-only dossier. **Sifu:** the full dossier editor plus the Roster Manager. |
+| **Inner Chamber** | Everyone, students, Sifu | **Public:** the Training Hall, a searchable roster with sash colors, shown as tiles or as a rank ladder. It also shows a **Hall of Achievements**: each active student's first name and last initial, sash, and awards and certificates with dates (nothing else). **Student (QR link):** a private, read-only dossier. **Sifu:** the full dossier editor plus the Roster Manager. |
 | **Verify** | Everyone | Enter a Verification ID (or follow a `?verify=ID` link or QR code) to see VERIFIED or NOT FOUND. |
 
 ### Three kinds of access
