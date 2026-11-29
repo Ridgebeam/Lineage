@@ -423,6 +423,7 @@ select.inp option{background:var(--obsidian-2)}
 .chain{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;align-items:center}.chain button{white-space:nowrap;background:none;border:1px solid var(--line);color:var(--silk-dim);border-radius:14px;padding:3px 10px;font:500 11px Inter,sans-serif}.chain i{color:var(--gold-dim);font-style:normal}
 .toolbox{display:flex;flex-wrap:wrap;gap:6px}.bar{height:8px;border-radius:5px;background:var(--obsidian-2);overflow:hidden}.bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--gold-dim),var(--gold-bright))}
 .statrow{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+.rt{margin-left:6px}.pe-tools{float:right}.pe-tools .icon-btn{font-size:11px}.cgroup h4 .icon-btn{font-size:11px}
 </style>
   <!-- Share preview (texts, Facebook, X, WhatsApp, etc.) -->
   <meta property="og:type" content="website">
@@ -742,7 +743,9 @@ async function loadLineage() {
     db.from('curriculum_items').select('*').order('sort_order'),
   ]);
   if (error) console.warn(error);
-  state.curriculum = curr || [];
+  state.curriculumAll = curr || []; state.curriculum = (curr || []).filter(c => !c.tbd);
+  const { data: si } = await db.from('sash_info').select('*'); state.sashInfo = {}; (si || []).forEach(i => { state.sashInfo[i.sash] = i; });
+  if ($('view-path') && !$('view-path').classList.contains('hidden')) renderPath();
   state.roster = studs || [];
   const { data: ach } = await db.rpc('get_public_achievements');
   state.ach = {}; (ach || []).forEach(a => { state.ach[a.id] = a; });
@@ -751,9 +754,9 @@ async function loadLineage() {
 }
 
 async function loadStudentsForAdmin() {
-  const [{ data }, { data: pv }] = await Promise.all([db.from('students').select('*').order('first_name'), db.from('student_private').select('student_id, age_group')]);
-  const ag = {}; (pv || []).forEach(p => ag[p.student_id] = p.age_group);
-  state.students = (data || []).map(s => ({ ...s, age_group: ag[s.id] || null }));
+  const [{ data }, { data: pv }] = await Promise.all([db.from('students').select('*').order('first_name'), db.from('student_private').select('student_id, age_group, demo_team, lion_dance_team, has_uniform')]);
+  const pm = {}; (pv || []).forEach(p => pm[p.student_id] = p);
+  state.students = (data || []).map(s => ({ ...s, age_group: (pm[s.id] || {}).age_group || null, demo_team: !!(pm[s.id] || {}).demo_team, lion_dance_team: !!(pm[s.id] || {}).lion_dance_team, has_uniform: !!(pm[s.id] || {}).has_uniform }));
 }
 
 /* ---------------- Lineage rendering ---------------- */
@@ -880,7 +883,7 @@ const PATH_TOP = [
  ['Testing: Growth, Not a Barrier', ['Every exam is completely free. Each level has a recommended training timeframe, and test dates are posted at the Kwoon one to two weeks ahead.','No one fails. If a student cannot yet show complete, functional knowledge of their sash, they are told exactly what needs refinement and may retest at the next exam period with no penalty.']],
 ];
 function renderPath(){
-  const c = CURR[pathSel];
+  const c = pathData(pathSel), adm = !!state.isAdmin;
   $('pathBody').innerHTML = PATH_TOP.map(([t,ps]) => `<div class="panel pcard"><h3>${t}</h3>${ps.map(p => `<p>${esc(p)}</p>`).join('')}</div>`).join('') + `
   <div class="panel pcard"><h3>Marking Your Advancement</h3><p>After a passed exam, a student chooses how to mark the step:</p>
    <div class="opts"><div class="opt"><b>Standard Rank Advancement</b><div class="fee">$40</div><p>A flat fee to wear the new color on the floor and open the next level of curriculum. It covers your new sash and updates your student progress file.</p></div>
@@ -888,10 +891,12 @@ function renderPath(){
    <p style="margin-top:12px">Advancement and registration are sequential. Anyone aiming for instructorship must complete advancement and registration of all prior levels before the instructor’s exam.</p></div>
   <div class="panel pcard"><h3>The Nine Sashes</h3><p>Choose a sash to see what is expected.</p>
    <div class="sashrow">${SASHES.map(s => `<button class="sp${s===pathSel?' on':''}" data-s="${s}" style="--sc:${SASH_HEX[s]}"><i></i><span>${s.replace(' Sash','')}</span></button>`).join('')}</div>
-   <h3 style="font-size:19px;margin-top:10px">${pathSel.toUpperCase()}</h3><p style="font-style:italic;color:var(--silk-dim)">${esc(c.focus)}</p>
-   ${c.review.length ? `<p class="hint">Review: ${esc(c.review.join(' · '))}</p>` : ''}
-   ${c.groups.map(g => `<div class="cgroup" style="--sc:${SASH_HEX[pathSel]}"><h4>${esc(g.t)}</h4><ul>${g.items.map(i => `<li class="${i.tbd?'tbd':''}">${esc(i.n)}${i.tbd?' — to be defined':''}</li>`).join('')}</ul></div>`).join('')}</div>`;
+   <h3 style="font-size:19px;margin-top:10px">${pathSel.toUpperCase()} ${adm ? '<button class="icon-btn" data-pe="sash" title="Edit focus and review" aria-label="Edit">✎</button>' : ''}</h3><p style="font-style:italic;color:var(--silk-dim)">${esc(c.focus)}</p>
+   ${c.review ? `<p class="hint">Review: ${esc(c.review)}</p>` : ''}
+   ${c.groups.map(g => `<div class="cgroup" style="--sc:${SASH_HEX[pathSel]}"><h4>${esc(g.t)}${adm ? ` <button class="icon-btn" data-pe="rename" data-g="${esc(g.t)}" title="Rename group">✎</button> <button class="icon-btn" data-pe="add" data-g="${esc(g.t)}" title="Add an item">＋</button>` : ''}</h4><ul>${g.items.map(i => `<li class="${i.tbd ? 'tbd' : ''}">${esc(i.n)}${i.tbd ? ' — to be defined' : ''}${adm && i.id ? ` <span class="pe-tools"><button class="icon-btn" data-pe="up" data-id="${i.id}" aria-label="Move up">▲</button><button class="icon-btn" data-pe="down" data-id="${i.id}" aria-label="Move down">▼</button><button class="icon-btn" data-pe="edit" data-id="${i.id}">${i.tbd ? 'Define' : '✎'}</button></span>` : ''}</li>`).join('')}</ul></div>`).join('')}
+   ${adm ? '<button class="btn btn-gold btn-sm" data-pe="group" style="margin-top:12px">＋ Add group</button>' : ''}</div>`;
   document.querySelectorAll('.sp').forEach(b => b.onclick = () => { pathSel = b.dataset.s; renderPath(); });
+  wirePathEdit();
 }
 let pathSel = 'White Sash';
 function openPath(s){ if (s && CURR[s]) pathSel = s; showTab('path'); window.scrollTo({top:0,behavior:'smooth'}); }
@@ -904,9 +909,10 @@ function drawRoster(){
   $('chamberBody').innerHTML = `<div class="panel"><h3 style="font:600 15px Cinzel,serif;color:var(--gold-bright);letter-spacing:.08em">ROSTER MANAGER</h3>
   <p class="hint" style="margin:6px 0 12px">Changes save instantly. This sets a student’s current rank (initial placement or corrections). To record an exam and issue a certificate, use Promote / Pass Exam.</p>
   <div class="hall-tools"><input id="roQ" class="inp" placeholder="Find a student…" autocomplete="off" value="${esc(ro.q)}"><button id="roBack" class="btn btn-ghost btn-sm">◂ Dossier</button></div>
-  <div class="ro-bulk"><label><input type="checkbox" id="roAll"> Select shown</label><select id="roBulk" class="inp">${SASHES.map(s => `<option>${s}</option>`).join('')}</select><button id="roApply" class="btn btn-crimson btn-sm">Set selected to this sash</button><span id="roInfo"></span></div>
+  <div class="ro-bulk"><select id="roFilter" class="inp"><option value="">Show: everyone</option><option value="demo">Demonstration Team</option><option value="lion">Lion Dance Team</option><option value="nouni">Needs a uniform</option><option value="ready">Exam ready</option><option value="youth">Youth</option><option value="adult">Adult</option></select><label><input type="checkbox" id="roAll"> Select shown</label><select id="roBulk" class="inp">${SASHES.map(s => `<option>${s}</option>`).join('')}</select><button id="roApply" class="btn btn-crimson btn-sm">Set selected to this sash</button><span id="roInfo"></span></div>
   <div id="roRows"></div></div>`;
   $('roQ').oninput = e => { ro.q = e.target.value; paintRoster(); };
+  $('roFilter').value = ro.f || ''; $('roFilter').onchange = e => { ro.f = e.target.value; paintRoster(); };
   $('roBack').onclick = () => { rosterMode = false; renderChamber(); };
   $('roAll').onchange = e => { roShown().forEach(s => e.target.checked ? ro.sel.add(s.id) : ro.sel.delete(s.id)); paintRoster(); };
   $('roApply').onclick = () => {
@@ -916,7 +922,7 @@ function drawRoster(){
   };
   paintRoster();
 }
-const roShown = () => state.students.filter(s => (s.first_name + ' ' + s.last_initial).toLowerCase().includes(ro.q.trim().toLowerCase()));
+const roShown = () => state.students.filter(s => (s.first_name + ' ' + s.last_initial).toLowerCase().includes(ro.q.trim().toLowerCase()) && (!ro.f || roFilt[ro.f](s)));
 function paintRoster(){
   if (!$('roRows')) return;
   const L = roShown(), S = state.students;
@@ -927,12 +933,14 @@ function paintRoster(){
     <button class="icon-btn ro-ed" data-id="${s.id}" title="Edit name" aria-label="Edit name">✎</button>
     <select class="inp ro-sash" data-id="${s.id}">${SASHES.map(x => `<option${x === s.sash ? ' selected' : ''}>${x}</option>`).join('')}</select>
     <select class="inp ro-age" data-id="${s.id}"><option value="">Age?</option><option${s.age_group === 'Youth' ? ' selected' : ''}>Youth</option><option${s.age_group === 'Adult' ? ' selected' : ''}>Adult</option></select>
+    ${[['demo_team', 'Demo'], ['lion_dance_team', 'Lion'], ['has_uniform', 'Uniform']].map(([k, l]) => `<label class="ro-lab"><input type="checkbox" class="ro-flag" data-k="${k}" data-id="${s.id}" ${s[k] ? 'checked' : ''}> ${l}</label>`).join('')}
     <label class="ro-lab"><input type="checkbox" class="ro-rd" data-id="${s.id}" ${s.attendance_ready ? 'checked' : ''}> Exam ready</label>
     <label class="ro-lab"><input type="checkbox" class="ro-ac" data-id="${s.id}" ${s.active ? 'checked' : ''}> Active</label></div>`).join('') || '<p class="hint">No students match.</p>';
   const R = $('roRows');
   R.querySelectorAll('.ro-sel').forEach(c => c.onchange = () => { c.checked ? ro.sel.add(c.dataset.id) : ro.sel.delete(c.dataset.id); paintRoster(); });
   R.querySelectorAll('.ro-sash').forEach(c => c.onchange = () => roSave([c.dataset.id], { sash: c.value }));
   R.querySelectorAll('.ro-age').forEach(c => c.onchange = () => roSave([c.dataset.id], { age_group: c.value || null }));
+  R.querySelectorAll('.ro-flag').forEach(c => c.onchange = () => roSave([c.dataset.id], { [c.dataset.k]: c.checked }));
   R.querySelectorAll('.ro-rd').forEach(c => c.onchange = () => roSave([c.dataset.id], { attendance_ready: c.checked }));
   R.querySelectorAll('.ro-ac').forEach(c => c.onchange = () => roSave([c.dataset.id], { active: c.checked }));
   R.querySelectorAll('.ro-ed').forEach(c => c.onclick = () => roEdit(c.dataset.id));
@@ -941,8 +949,9 @@ async function roSave(ids, patch){
   const prev = state.students.filter(s => ids.includes(s.id)).map(s => ({ ...s }));
   state.students.forEach(s => { if (ids.includes(s.id)) Object.assign(s, patch); });
   paintRoster();
-  const { age_group, ...rest } = patch; let data, error;
-  if ('age_group' in patch) ({ data, error } = await db.from('student_private').update({ age_group }).in('student_id', ids).select('student_id'));
+  const PRIV = ['age_group', 'demo_team', 'lion_dance_team', 'has_uniform'], priv = {}, rest = {}; let data, error;
+  Object.keys(patch).forEach(k => (PRIV.includes(k) ? priv : rest)[k] = patch[k]);
+  if (Object.keys(priv).length) ({ data, error } = await db.from('student_private').update(priv).in('student_id', ids).select('student_id'));
   if (!error && Object.keys(rest).length) ({ data, error } = await db.from('students').update(rest).in('id', ids).select('id'));
   if (error || !data || data.length !== ids.length) {
     prev.forEach(p => Object.assign(state.students.find(s => s.id === p.id), p)); paintRoster();
@@ -985,7 +994,7 @@ function profileExtras(d) {
     ...(d.certificates || []).filter(c => c.certificate_type !== 'Sash Promotion').map(c => ({ i: '📜', t: c.certificate_type })),
     ...(d.merit || []).filter(m => PLACE_ICON[m.placement]).map(m => ({ i: PLACE_ICON[m.placement], t: m.label || 'Tournament' })),
   ];
-  return `<div class="beltbar" style="--sc:${SASH_HEX[s.sash] || '#999'}" title="${esc(s.sash)}${n ? ' · ' + n + ' stripe' + (n > 1 ? 's' : '') : ''}">${'<i class="stripe"></i>'.repeat(n)}</div>
+  return `${flagsHtml(d)}<div class="beltbar" style="--sc:${SASH_HEX[s.sash] || '#999'}" title="${esc(s.sash)}${n ? ' · ' + n + ' stripe' + (n > 1 ? 's' : '') : ''}">${'<i class="stripe"></i>'.repeat(n)}</div>
   <div class="patches">${patches.map(p => `<div class="patch"><span>${p.i}</span>${esc(p.t)}</div>`).join('') || '<span class="hint">Patches and awards appear here as they are earned.</span>'}</div>
   <div class="hint" style="margin-top:12px">Lineage</div>
   <div class="chain">${GENERATIONS.filter(g => g.gen <= 11).reverse().map((g, i, a) => `<button data-gen="${g.gen}">${esc(g.name.replace(/^Sifu /, ''))}</button>${i < a.length - 1 ? '<i>›</i>' : ''}`).join('')}</div>`;
@@ -993,7 +1002,7 @@ function profileExtras(d) {
 const sifuToolboxHtml = ro => ro ? '' : `<div class="panel"><div class="section-title" style="margin-top:0">Sifu Toolbox</div><div class="toolbox">
   <button class="btn btn-gold btn-sm" data-tool="exam">📝 Record Exam</button><button class="btn btn-gold btn-sm" data-tool="merit">＋ Merit Points</button>
   <button class="btn btn-gold btn-sm" data-tool="stat">📏 Record Stat</button><button class="btn btn-gold btn-sm" data-tool="award">🏅 Award / Certificate</button>
-  <button class="btn btn-gold btn-sm" data-tool="cred">🪪 Add Credential</button><button class="btn btn-ghost btn-sm" data-tool="note">✎ Chronicle Note</button></div></div>`;
+  <button class="btn btn-gold btn-sm" data-tool="cred">🪪 Add Credential</button><button class="btn btn-ghost btn-sm" data-tool="student">✎ Edit Student</button><button class="btn btn-ghost btn-sm" data-tool="note">✎ Chronicle Note</button></div></div>`;
 function meritHtml(d, ro) {
   const ev = d.merit || [], total = meritTotal(d), into = total % STRIPE_POINTS, by = {};
   ev.forEach(m => by[m.category] = (by[m.category] || 0) + m.points);
@@ -1001,9 +1010,9 @@ function meritHtml(d, ro) {
   <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font:700 26px Cinzel,serif;color:var(--gold-bright)">${total} <small style="font:500 12px Inter,sans-serif">pts</small></span><span class="hint">${Math.floor(total / STRIPE_POINTS)} stripe(s) · ${STRIPE_POINTS - into} to the next</span></div>
   <div class="bar" style="margin:8px 0 12px"><i style="width:${into / STRIPE_POINTS * 100}%"></i></div>
   ${Object.entries(by).map(([c, v]) => { const m = MERIT_CATS[c] || MERIT_CATS.other; return `<div class="statrow"><span>${m.icon} ${m.label}</span><b>${v}</b></div>`; }).join('')}
-  ${ev.slice(0, 6).map(m => `<div class="statrow" style="color:var(--silk-dim)"><span>${fmtDate(m.event_date)} · ${esc(m.label || '')}${m.placement ? ' · ' + esc(m.placement) : ''}</span><span>+${m.points}${ro ? '' : ` <button class="icon-btn" data-delmerit="${m.id}" title="Remove" aria-label="Remove">✕</button>`}</span></div>`).join('') || '<p class="hint">No merit logged yet.</p>'}</div>`;
+  ${ev.slice(0, 6).map(m => `<div class="statrow" style="color:var(--silk-dim)"><span>${fmtDate(m.event_date)} · ${esc(m.label || '')}${m.placement ? ' · ' + esc(m.placement) : ''}</span><span>+${m.points}${ro ? '' : rowTools('merit_events', m.id)}</span></div>`).join('') || '<p class="hint">No merit logged yet.</p>'}</div>`;
 }
-function statsHtml(d) {
+function statsHtml(d, ro) {
   const rows = d.stats || [];
   return `<div class="panel"><div class="section-title" style="margin-top:0">Personal Stats</div>` + Object.entries(STAT_TYPES).map(([k, t]) => {
     const r = rows.filter(x => x.stat_key === k).sort((a, b) => a.recorded_on < b.recorded_on ? -1 : 1);
@@ -1012,13 +1021,13 @@ function statsHtml(d) {
     const pts = r.map((x, i) => `${r.length > 1 ? i * W / (r.length - 1) : W / 2},${H - 3 - (x.value / (best || 1)) * (H - 8)}`).join(' ');
     return `<div class="statrow"><span>${t.icon} ${t.label}</span><span>Best <b style="color:var(--gold-bright)">${fmtStat(k, best)}</b> · Latest <b>${fmtStat(k, +last.value)}</b></span></div>
     <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:${H}px"><polyline fill="none" style="stroke:var(--gold)" stroke-width="2" points="${pts}"/></svg>
-    <div class="hint">${r.length} reading${r.length > 1 ? 's' : ''} · ${fmtDate(r[0].recorded_on)} → ${fmtDate(last.recorded_on)}</div>`;
+    <div class="hint">${r.length} reading${r.length > 1 ? 's' : ''} · ${fmtDate(r[0].recorded_on)} → ${fmtDate(last.recorded_on)}</div>${ro ? '' : r.slice(-5).reverse().map(x => `<div class="statrow" style="color:var(--silk-dim)"><span>${fmtDate(x.recorded_on)} · ${fmtStat(k, +x.value)}${x.notes ? ' · ' + esc(x.notes) : ''}</span>${rowTools('student_stats', x.id)}</div>`).join('')}`;
   }).join('') + `</div>`;
 }
 const awardsHtml = (d, certList) => `<div class="panel"><div class="section-title" style="margin-top:0">Awards & Certificates</div>
-  ${(d.awards || []).map(a => `<div class="exam-row"><span class="dt">${a.year || ''}</span><span class="sh" style="font-size:13px">${AWARD_ICON[a.kind] || '🏅'} ${esc(a.award_name)}</span><span style="color:var(--silk-dim);font-size:12.5px">${esc(a.notes || '')}</span></div>`).join('')}${certList}</div>`;
+  ${(d.awards || []).map(a => `<div class="exam-row"><span class="dt">${a.year || ''}</span><span class="sh" style="font-size:13px">${AWARD_ICON[a.kind] || '🏅'} ${esc(a.award_name)}</span><span style="color:var(--silk-dim);font-size:12.5px">${esc(a.notes || '')}</span>${state.readOnly ? '' : rowTools('student_awards', a.id)}</div>`).join('')}${certList}</div>`;
 const credsHtml = (d, ro) => { const c = d.credentials || []; if (!c.length && ro) return '';
-  return `<div class="panel"><div class="section-title" style="margin-top:0">Credentials & Memberships</div>${c.map(x => `<div class="exam-row"><span class="dt">${fmtDate(x.issued_on) || ''}</span><span class="sh" style="font-size:13px">${esc(x.organization)}</span><span style="color:var(--silk-dim);font-size:12.5px">${esc(x.credential)}${x.member_id ? ' · #' + esc(x.member_id) : ''}</span></div>`).join('') || '<p class="hint">No credentials recorded yet.</p>'}</div>`; };
+  return `<div class="panel"><div class="section-title" style="margin-top:0">Credentials & Memberships</div>${c.map(x => `<div class="exam-row"><span class="dt">${fmtDate(x.issued_on) || ''}</span><span class="sh" style="font-size:13px">${esc(x.organization)}</span><span style="color:var(--silk-dim);font-size:12.5px">${esc(x.credential)}${x.member_id ? ' · #' + esc(x.member_id) : ''}</span>${ro ? '' : rowTools('credentials', x.id)}</div>`).join('') || '<p class="hint">No credentials recorded yet.</p>'}</div>`; };
 function examPanelsHtml(d, rowFn) {
   const ex = d.exams || [], kinds = [...Object.keys(EXAM_TYPES), ...new Set(ex.map(e => e.exam_type || 'physical').filter(k => !EXAM_TYPES[k]))];
   return kinds.map(k => { const t = EXAM_TYPES[k] || { label: k }, L = ex.filter(e => (e.exam_type || 'physical') === k).map(rowFn).join('');
@@ -1114,6 +1123,8 @@ function wireDossierTools(d, ro) {
   const rt = $('readyToggle'); if (rt) rt.onclick = () => saveStudent({ attendance_ready: !d.student.attendance_ready });
   const ag = $('ageSel'); if (ag) ag.onchange = () => saveProfile({ age_group: ag.value || null });
   document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => TOOLS[b.dataset.tool]());
+  document.querySelectorAll('[data-flag]').forEach(b => b.onclick = () => saveProfile({ [b.dataset.flag]: !d.profile[b.dataset.flag] }));
+  document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { const [t, id] = b.dataset.edit.split(':'); openEditRow(t, id); });
   document.querySelectorAll('[data-delmerit]').forEach(b => b.onclick = async () => {
     if (!confirm('Remove this merit entry?')) return;
     const { error } = await db.from('merit_events').delete().eq('id', b.dataset.delmerit);
@@ -1129,6 +1140,140 @@ function achWallHtml() {
   return all.length ? `<div class="panel"><div class="section-title" style="margin-top:0">Hall of Achievements</div>${all.map(x => `<div class="statrow"><span>${x.icon} <b>${esc(x.who)}</b> · ${esc(x.title)}</span><span style="color:var(--silk-dim)">${fmtDate(x.date)}</span></div>`).join('')}</div>` : '';
 }
 $('howBtn').addEventListener('click', () => openPath('White Sash'));
+
+/* ---------------- Sifu: edit The Path, edit any record, flags, student editor ---------------- */
+function pathData(sash) {
+  const rows = (state.curriculumAll || []).filter(c => c.sash === sash).sort((a, b) => a.sort_order - b.sort_order);
+  const st = CURR[sash] || { focus: '', review: [], groups: [] };
+  if (!rows.length) return { focus: st.focus, review: st.review.join(' · '), groups: st.groups.map(g => ({ t: g.t, items: g.items.map(i => ({ n: i.n, tbd: !!i.tbd })) })) };
+  const info = (state.sashInfo || {})[sash], groups = [];
+  rows.forEach(r => { let g = groups.find(x => x.t === r.category); if (!g) groups.push(g = { t: r.category, items: [] }); g.items.push({ id: r.id, n: r.name, tbd: r.tbd }); });
+  return { focus: info ? info.focus : st.focus, review: info ? info.review : st.review.join(' · '), groups };
+}
+const pe = {
+  async done(res, msg) { if (res.error) return toast('Could not save: ' + res.error.message, true); closeModal(); toast(msg || 'Saved.'); await loadLineage(); },
+  sash() {
+    const i = pathData(pathSel);
+    openModal(`Edit ${pathSel}`, `<div class="field"><label>Focus</label><textarea id="peF" class="inp">${esc(i.focus)}</textarea></div>
+    <div class="field"><label>Review line (what students review at this level)</label><textarea id="peR" class="inp">${esc(i.review)}</textarea></div>
+    <button id="peGo" class="btn btn-gold" style="width:100%">Save</button>`);
+    $('peGo').onclick = async () => pe.done(await db.from('sash_info').upsert({ sash: pathSel, focus: $('peF').value.trim(), review: $('peR').value.trim() }), 'Saved.');
+  },
+  add(group) {
+    openModal(`Add to “${group}”`, `<div class="field"><label>Item</label><textarea id="peN" class="inp" placeholder="e.g. Combination 3 (both sides): …"></textarea></div>
+    <label class="ro-lab"><input type="checkbox" id="peT"> Still to be defined</label><button id="peGo" class="btn btn-gold" style="width:100%;margin-top:10px">Add</button>`);
+    $('peGo').onclick = async () => { const n = $('peN').value.trim(); if (!n) return toast('Enter the item.', true);
+      const last = Math.max(0, ...(state.curriculumAll || []).filter(c => c.sash === pathSel && c.category === group).map(c => c.sort_order));
+      pe.done(await db.from('curriculum_items').insert({ sash: pathSel, category: group, name: n, tbd: $('peT').checked, sort_order: last + 1 }), 'Item added.'); };
+  },
+  group() {
+    openModal(`Add a group to ${pathSel}`, `<div class="field"><label>Group title</label><input id="peG" class="inp" placeholder="e.g. Weapons"></div><div class="field"><label>First item</label><textarea id="peN" class="inp"></textarea></div>
+    <label class="ro-lab"><input type="checkbox" id="peT"> Still to be defined</label><button id="peGo" class="btn btn-gold" style="width:100%;margin-top:10px">Add group</button>`);
+    $('peGo').onclick = async () => { const g = $('peG').value.trim(), n = $('peN').value.trim(); if (!g || !n) return toast('Enter a title and a first item.', true);
+      const last = Math.max(0, ...(state.curriculumAll || []).filter(c => c.sash === pathSel).map(c => c.sort_order));
+      pe.done(await db.from('curriculum_items').insert({ sash: pathSel, category: g, name: n, tbd: $('peT').checked, sort_order: last + 100 }), 'Group added.'); };
+  },
+  rename(group) {
+    openModal('Rename group', `<div class="field"><label>Group title</label><input id="peG" class="inp" value="${esc(group)}"></div><button id="peGo" class="btn btn-gold" style="width:100%">Save</button>`);
+    $('peGo').onclick = async () => { const g = $('peG').value.trim(); if (!g) return;
+      pe.done(await db.from('curriculum_items').update({ category: g }).eq('sash', pathSel).eq('category', group), 'Renamed.'); };
+  },
+  edit(id) {
+    const r = (state.curriculumAll || []).find(x => x.id === id); if (!r) return;
+    openModal(r.tbd ? 'Define this item' : 'Edit item', `<div class="field"><label>Item</label><textarea id="peN" class="inp">${r.tbd ? '' : esc(r.name)}</textarea></div>
+    ${r.tbd ? `<p class="hint">Placeholder: ${esc(r.name)}</p>` : ''}
+    <div class="field"><label>Group</label><input id="peG" class="inp" value="${esc(r.category)}"></div>
+    <label class="ro-lab"><input type="checkbox" id="peT" ${r.tbd && !r.name ? 'checked' : ''}> Still to be defined (hidden from student trackers)</label>
+    <div style="display:flex;gap:8px;margin-top:12px"><button id="peGo" class="btn btn-gold" style="flex:1">Save</button><button id="peDel" class="btn btn-crimson btn-sm">Delete</button></div>`);
+    $('peGo').onclick = async () => { const n = $('peN').value.trim(), tbd = $('peT').checked;
+      if (!n && !tbd) return toast('Enter the item, or tick “still to be defined”.', true);
+      pe.done(await db.from('curriculum_items').update({ name: n || r.name, category: $('peG').value.trim() || r.category, tbd }).eq('id', id), tbd ? 'Saved.' : 'Saved. Students can now be tracked on it.'); };
+    $('peDel').onclick = async () => {
+      const { count } = await db.from('student_progress').select('id', { count: 'exact', head: true }).eq('item_id', id);
+      if (!confirm(`Delete this item?${count ? ` ${count} student progress record(s) on it will also be removed.` : ''}`)) return;
+      pe.done(await db.from('curriculum_items').delete().eq('id', id), 'Deleted.'); };
+  },
+  async move(id, dir) {
+    const r = (state.curriculumAll || []).find(x => x.id === id); if (!r) return;
+    const sibs = state.curriculumAll.filter(c => c.sash === r.sash && c.category === r.category).sort((a, b) => a.sort_order - b.sort_order);
+    const o = sibs[sibs.findIndex(x => x.id === id) + dir]; if (!o) return;
+    const rOrder = r.sort_order, oOrder = o.sort_order;
+    const a = await db.from('curriculum_items').update({ sort_order: oOrder }).eq('id', r.id);
+    const b = await db.from('curriculum_items').update({ sort_order: rOrder }).eq('id', o.id);
+    if (a.error || b.error) return toast('Could not reorder.', true);
+    await loadLineage();
+  },
+};
+function wirePathEdit() {
+  document.querySelectorAll('[data-pe]').forEach(b => b.onclick = () => { const k = b.dataset.pe;
+    if (k === 'sash') pe.sash(); else if (k === 'group') pe.group(); else if (k === 'add') pe.add(b.dataset.g); else if (k === 'rename') pe.rename(b.dataset.g);
+    else if (k === 'edit') pe.edit(b.dataset.id); else pe.move(b.dataset.id, k === 'up' ? -1 : 1); });
+}
+const rowTools = (t, id) => `<span class="no-print rt"><button class="icon-btn" data-edit="${t}:${id}" title="Edit or delete" aria-label="Edit or delete">✎</button></span>`;
+const EDITORS = {
+  exams: { title: 'Exam', arr: 'exams', req: ['exam_date'], fields: [['exam_date','Date','date'],['sash','Sash at exam','sash'],['exam_type','Exam type','examtype'],['score','Score','number'],['max_score','Out of','number'],['result','Result','result'],['location','Location','text'],['notes','Notes','area']] },
+  journal_entries: { title: 'Chronicle entry', arr: 'journal', req: ['entry'], fields: [['title','Title','text'],['entry','Entry','area'],['milestone','Milestone','check']] },
+  student_awards: { title: 'Award', arr: 'awards', req: ['award_name','awarded_on'], fields: [['award_name','Award','text'],['year','Year','number'],['awarded_on','Date','date'],['notes','Notes','text'],['show_public','Show on the public Hall of Achievements','check']] },
+  certificates: { title: 'Certificate', arr: 'certificates', req: ['certificate_type','issued_on'], fields: [['certificate_type','Type','text'],['sash','Sash','sash'],['issued_on','Date issued','date'],['show_public','Show on the public Hall of Achievements','check']] },
+  student_stats: { title: 'Stat reading', arr: 'stats', req: ['value','recorded_on'], fields: [['value','Value','number'],['recorded_on','Date','date'],['notes','Notes','text']] },
+  credentials: { title: 'Credential', arr: 'credentials', req: ['organization','credential'], fields: [['organization','Organization','text'],['credential','Credential','text'],['member_id','Member ID','text'],['issued_on','Issued','date']] },
+  merit_events: { title: 'Merit entry', arr: 'merit', req: ['points','event_date'], fields: [['category','Category','cat'],['points','Points','number'],['label','Label','text'],['placement','Placement','text'],['event_date','Date','date']] },
+};
+function openEditRow(t, id) {
+  const E = EDITORS[t], d = state.dossier, row = (d[E.arr] || []).find(r => String(r.id) === String(id)); if (!row) return;
+  const field = ([k, l, ty]) => {
+    const v = row[k] ?? '', fid = 'ed_' + k, lab = `<label for="${fid}">${l}</label>`;
+    if (ty === 'check') return `<label class="ro-lab" style="display:block;margin:8px 0"><input type="checkbox" id="${fid}" ${row[k] === false ? '' : (row[k] ? 'checked' : '')}> ${l}</label>`;
+    if (ty === 'area') return `<div class="field">${lab}<textarea id="${fid}" class="inp">${esc(v)}</textarea></div>`;
+    let opts = { sash: SASHES, examtype: Object.keys(EXAM_TYPES), result: ['passed', 'retest'], cat: Object.keys(MERIT_CATS) }[ty];
+    if (opts) { if (v && !opts.includes(v)) opts = [...opts, v]; return `<div class="field">${lab}<select id="${fid}" class="inp">${opts.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></div>`; }
+    return `<div class="field">${lab}<input id="${fid}" class="inp" type="${ty}" ${ty === 'number' ? 'step="any"' : ''} value="${esc(ty === 'date' ? String(v).slice(0, 10) : v)}"></div>`;
+  };
+  openModal('Edit ' + E.title, `${E.fields.map(field).join('')}<div style="display:flex;gap:8px;margin-top:12px"><button id="edGo" class="btn btn-gold" style="flex:1">Save</button><button id="edDel" class="btn btn-crimson btn-sm">Delete</button></div>${t === 'certificates' ? '<p class="hint">Deleting a certificate also removes it from the public Verify tab.</p>' : ''}`);
+  const refresh = () => { closeModal(); openStudentDossier(d.student.id, false); loadLineage(); };
+  $('edGo').onclick = async () => {
+    const patch = {};
+    E.fields.forEach(([k, , ty]) => { const el = $('ed_' + k); patch[k] = ty === 'check' ? el.checked : ty === 'number' ? (el.value === '' ? null : Number(el.value)) : (el.value.trim() === '' ? null : el.value.trim()); });
+    if (E.req.some(k => patch[k] == null)) return toast('Please fill in the required fields.', true);
+    const { data, error } = await db.from(t).update(patch).eq('id', id).select('id');
+    if (error || !data || !data.length) return toast('Could not save' + (error ? ': ' + error.message : ''), true);
+    toast('Saved.'); refresh();
+  };
+  $('edDel').onclick = async () => {
+    if (!confirm(`Delete this ${E.title.toLowerCase()}? This cannot be undone.`)) return;
+    const { error } = await db.from(t).delete().eq('id', id); if (error) return toast('Could not delete: ' + error.message, true);
+    toast('Deleted.'); refresh();
+  };
+}
+const FLAGS = [['demo_team', '🥋', 'Demonstration Team'], ['lion_dance_team', '🦁', 'Lion Dance Team'], ['has_uniform', '👘', 'Traditional Uniform']];
+function flagsHtml(d) {
+  const ro = state.readOnly;
+  return `<div class="patches" style="margin-top:12px">${FLAGS.map(([k, ic, lb]) => {
+    const on = !!d.profile[k], mark = k === 'has_uniform' ? (on ? ' ✔' : (ro ? ': not yet' : ' ✖')) : (on ? ' ✔' : '');
+    if (ro) return (on || k === 'has_uniform') ? `<div class="patch" style="${on ? '' : 'opacity:.55'}"><span>${ic}</span>${lb}${mark}</div>` : '';
+    return `<button class="patch" data-flag="${k}" style="cursor:pointer;${on ? 'border-style:solid;border-color:var(--gold)' : 'opacity:.55'}"><span>${ic}</span>${lb}${mark}</button>`;
+  }).join('')}</div>`;
+}
+TOOLS.student = function () {
+  const s = state.dossier.student;
+  openModal('Edit Student', `<div class="form-row"><div class="field"><label>First name</label><input id="esF" class="inp" maxlength="40" value="${esc(s.first_name)}"></div>
+    <div class="field" style="max-width:110px"><label>Last initial</label><input id="esL" class="inp" maxlength="2" value="${esc(s.last_initial)}"></div></div>
+    <div class="field"><label>Training since</label><input id="esJ" type="date" class="inp" value="${esc(String(s.joined_at || '').slice(0, 10))}"></div>
+    <button id="esGo" class="btn btn-gold" style="width:100%">Save</button>
+    <p class="hint" style="margin-top:16px">Danger zone: deleting removes this student and every record permanently. To simply hide a student, untick Active in Manage Roster instead.</p>
+    <button id="esDel" class="btn btn-crimson btn-sm" style="margin-top:6px">Delete student permanently…</button>`);
+  $('esGo').onclick = () => { const f = $('esF').value.trim(), l = $('esL').value.trim().replace(/[^A-Za-z]/g, '').slice(0, 1).toUpperCase();
+    if (!f || !l) return toast('First name and last initial are required.', true);
+    closeModal(); saveStudent({ first_name: f, last_initial: l, joined_at: $('esJ').value || s.joined_at }); };
+  $('esDel').onclick = async () => {
+    const typed = prompt(`To permanently delete ${s.first_name} ${s.last_initial}., type their first name:`);
+    if (typed === null || typed.trim().toLowerCase() !== s.first_name.toLowerCase()) return toast('Not deleted.', true);
+    const { error } = await db.from('students').delete().eq('id', s.id); if (error) return toast('Could not delete: ' + error.message, true);
+    closeModal(); toast('Student deleted.');
+    state.students = state.students.filter(x => x.id !== s.id); state.currentStudentId = state.students[0] ? state.students[0].id : null; loadLineage(); renderChamber();
+  };
+};
+const roFilt = { demo: s => s.demo_team, lion: s => s.lion_dance_team, nouni: s => !s.has_uniform, ready: s => s.attendance_ready, youth: s => s.age_group === 'Youth', adult: s => s.age_group === 'Adult' };
 
 /* ---------------- Scroll animation ---------------- */
 $('sealBtn').addEventListener('click', () => {
@@ -1241,19 +1386,19 @@ function drawDossier() {
   const journal = (d.journal || []).map(j => `
     <div class="note"><div class="when">${fmtTs(j.created_at)} · ${esc(j.author || 'Sifu')}
       ${j.milestone ? '<span class="milestone-flag">Milestone</span>' : ''}</div>
-      ${j.title ? `<div style="font-family:'Cinzel',serif;font-size:14px;color:var(--gold-bright);margin-bottom:4px">${esc(j.title)}</div>` : ''}${esc(j.entry)}</div>`).join('')
+      ${j.title ? `<div style="font-family:'Cinzel',serif;font-size:14px;color:var(--gold-bright);margin-bottom:4px">${esc(j.title)}</div>` : ''}${esc(j.entry)}${ro ? '' : rowTools('journal_entries', j.id)}</div>`).join('')
     || '<p class="hint">No chronicle entries yet.</p>';
 
   const examRow = (e) => `
     <div class="exam-row"><span class="dt">${fmtDate(e.exam_date)}</span><span class="sh">${esc(e.sash)}</span>
     <span class="font-serif" style="color:var(--silk-dim);font-style:italic">${esc(e.notes || '')}${e.location ? ` <span style="font-size:11px;letter-spacing:.06em">· ${esc(e.location)}</span>` : ''}${e.result === 'retest' ? ' <span class="milestone-flag">Retest</span>' : ''}</span>
-    ${e.score != null ? `<span class="sc">${e.max_score ? `${e.score}/${e.max_score}` : `${e.score}%`}</span>` : ''}</div>`;
+    ${e.score != null ? `<span class="sc">${e.max_score ? `${e.score}/${e.max_score}` : `${e.score}%`}</span>` : ''}${ro ? '' : rowTools('exams', e.id)}</div>`;
   const examPanels = examPanelsHtml(d, examRow);
 
   const certList = (d.certificates || []).map(c => `
     <div class="exam-row"><span class="dt">${fmtDate(c.issued_on)}</span><span class="sh" style="font-size:13px">${esc(c.sash)}</span>
     <span style="color:var(--silk-dim);font-size:12.5px">${esc(c.cert_code)}</span>
-    <button class="btn btn-ghost btn-sm no-print" style="margin-left:auto" data-cert="${esc(c.cert_code)}">View</button></div>`).join('')
+    <button class="btn btn-ghost btn-sm no-print" style="margin-left:auto" data-cert="${esc(c.cert_code)}">View</button>${ro ? '' : rowTools('certificates', c.id)}</div>`).join('')
     || '<p class="hint">No certificates issued yet.</p>';
 
   $('chamberBody').innerHTML = `
@@ -1289,7 +1434,7 @@ function drawDossier() {
 
     ${examPanels}
 
-    ${statsHtml(d)}
+    ${statsHtml(d, ro)}
     ${awardsHtml(d, certList)}
     ${credsHtml(d, ro)}`;
 

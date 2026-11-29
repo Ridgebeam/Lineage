@@ -30,6 +30,9 @@ It is one `index.html` file backed by a [Supabase](https://supabase.com) databas
 - **Dossier editing:** curriculum progress (not started / in progress / mastered), star ratings, chronicle notes, and QR-link copying.
 - **Sifu Toolbox (in each dossier):** record an exam (Physical Examination or the 20-question Written Examination), add merit points, record a stat, give an award or form certificate, add a credential, or write a chronicle note.
 - **Editable profile:** click the stance, hand-set (of 10), and sparring boxes to set them; toggle exam readiness; mark a student Youth or Adult. Youth/Adult is never shown on the public roster.
+- **Edit anything:** every exam, chronicle entry, award, certificate, stat reading, credential, and merit entry has a ✎ button to edit or delete it. Awards and certificates also have a "Show on the public Hall of Achievements" switch. **✎ Edit Student** changes the name and start date, or deletes the student.
+- **Team and uniform flags:** mark a student as Demonstration Team, Lion Dance Team, and whether they have a Traditional Uniform, on the profile or in Manage Roster (which can also filter by these, by exam readiness, and by Youth/Adult).
+- **Edit The Path (signed in as Sifu):** on The Path tab, edit each sash's focus and review line; add, rename, reorder, or delete groups and items; and define the "to be defined" placeholders. Items you define become trackable in student dossiers.
 - **Add Student:** adds a student with a starting sash.
 
 ---
