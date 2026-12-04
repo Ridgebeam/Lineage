@@ -739,12 +739,14 @@ if (db) {
 async function loadLineage() {
   if (!db) { renderLineageCards([]); return; }
   const [{ data: studs, error }, { data: curr }] = await Promise.all([
-    db.from('students').select('id, first_name, last_initial, sash, attendance_ready').eq('active', true).order('first_name'),
+    db.from('students').select('id, first_name, last_initial, sash, stripes, attendance_ready').eq('active', true).order('first_name'),
     db.from('curriculum_items').select('*').order('sort_order'),
   ]);
   if (error) console.warn(error);
   state.curriculumAll = curr || []; state.curriculum = (curr || []).filter(c => !c.tbd);
   const { data: si } = await db.from('sash_info').select('*'); state.sashInfo = {}; (si || []).forEach(i => { state.sashInfo[i.sash] = i; });
+  const { data: tl } = await db.from('titles').select('*'); state.titles = tl || [];
+  const { data: ss } = await db.from('site_settings').select('*'); state.settings = {}; (ss || []).forEach(x => { state.settings[x.key] = x.value; });
   if ($('view-path') && !$('view-path').classList.contains('hidden')) renderPath();
   state.roster = studs || [];
   const { data: ach } = await db.rpc('get_public_achievements');
@@ -754,9 +756,10 @@ async function loadLineage() {
 }
 
 async function loadStudentsForAdmin() {
-  const [{ data }, { data: pv }] = await Promise.all([db.from('students').select('*').order('first_name'), db.from('student_private').select('student_id, age_group, demo_team, lion_dance_team, has_uniform')]);
+  const [{ data }, { data: pv }, { data: sg }] = await Promise.all([db.from('students').select('*').order('first_name'), db.from('student_private').select('student_id, age_group, demo_team, lion_dance_team, has_uniform'), db.from('student_standing').select('*')]);
+  const sm = {}; (sg || []).forEach(x => sm[x.student_id] = x);
   const pm = {}; (pv || []).forEach(p => pm[p.student_id] = p);
-  state.students = (data || []).map(s => ({ ...s, age_group: (pm[s.id] || {}).age_group || null, demo_team: !!(pm[s.id] || {}).demo_team, lion_dance_team: !!(pm[s.id] || {}).lion_dance_team, has_uniform: !!(pm[s.id] || {}).has_uniform }));
+  state.students = (data || []).map(s => ({ ...s, age_group: (pm[s.id] || {}).age_group || null, demo_team: !!(pm[s.id] || {}).demo_team, lion_dance_team: !!(pm[s.id] || {}).lion_dance_team, has_uniform: !!(pm[s.id] || {}).has_uniform, standing: sm[s.id] || null }));
 }
 
 /* ---------------- Lineage rendering ---------------- */
@@ -893,6 +896,7 @@ function renderPath(){
    <div class="sashrow">${SASHES.map(s => `<button class="sp${s===pathSel?' on':''}" data-s="${s}" style="--sc:${SASH_HEX[s]}"><i></i><span>${s.replace(' Sash','')}</span></button>`).join('')}</div>
    <h3 style="font-size:19px;margin-top:10px">${pathSel.toUpperCase()} ${adm ? '<button class="icon-btn" data-pe="sash" title="Edit focus and review" aria-label="Edit">✎</button>' : ''}</h3><p style="font-style:italic;color:var(--silk-dim)">${esc(c.focus)}</p>
    ${c.review ? `<p class="hint">Review: ${esc(c.review)}</p>` : ''}
+   ${c.classes || c.days ? `<p class="hint">Time to test: ${c.classes ? c.classes + ' classes' : ''}${c.classes && c.days ? ' · ' : ''}${c.days ? c.days + ' days at this level' : ''}</p>` : ''}
    ${c.groups.map(g => `<div class="cgroup" style="--sc:${SASH_HEX[pathSel]}"><h4>${esc(g.t)}${adm ? ` <button class="icon-btn" data-pe="rename" data-g="${esc(g.t)}" title="Rename group">✎</button> <button class="icon-btn" data-pe="add" data-g="${esc(g.t)}" title="Add an item">＋</button>` : ''}</h4><ul>${g.items.map(i => `<li class="${i.tbd ? 'tbd' : ''}">${esc(i.n)}${i.tbd ? ' — to be defined' : ''}${adm && i.id ? ` <span class="pe-tools"><button class="icon-btn" data-pe="up" data-id="${i.id}" aria-label="Move up">▲</button><button class="icon-btn" data-pe="down" data-id="${i.id}" aria-label="Move down">▼</button><button class="icon-btn" data-pe="edit" data-id="${i.id}">${i.tbd ? 'Define' : '✎'}</button></span>` : ''}</li>`).join('')}</ul></div>`).join('')}
    ${adm ? '<button class="btn btn-gold btn-sm" data-pe="group" style="margin-top:12px">＋ Add group</button>' : ''}</div>`;
   document.querySelectorAll('.sp').forEach(b => b.onclick = () => { pathSel = b.dataset.s; renderPath(); });
@@ -908,12 +912,14 @@ const ro = { q:'', sel:new Set() };
 function drawRoster(){
   $('chamberBody').innerHTML = `<div class="panel"><h3 style="font:600 15px Cinzel,serif;color:var(--gold-bright);letter-spacing:.08em">ROSTER MANAGER</h3>
   <p class="hint" style="margin:6px 0 12px">Changes save instantly. This sets a student’s current rank (initial placement or corrections). To record an exam and issue a certificate, use Promote / Pass Exam.</p>
-  <div class="hall-tools"><input id="roQ" class="inp" placeholder="Find a student…" autocomplete="off" value="${esc(ro.q)}"><button id="roBack" class="btn btn-ghost btn-sm">◂ Dossier</button></div>
-  <div class="ro-bulk"><select id="roFilter" class="inp"><option value="">Show: everyone</option><option value="demo">Demonstration Team</option><option value="lion">Lion Dance Team</option><option value="nouni">Needs a uniform</option><option value="ready">Exam ready</option><option value="youth">Youth</option><option value="adult">Adult</option></select><label><input type="checkbox" id="roAll"> Select shown</label><select id="roBulk" class="inp">${SASHES.map(s => `<option>${s}</option>`).join('')}</select><button id="roApply" class="btn btn-crimson btn-sm">Set selected to this sash</button><span id="roInfo"></span></div>
+  <div class="hall-tools"><input id="roQ" class="inp" placeholder="Find a student…" autocomplete="off" value="${esc(ro.q)}"><button id="roExport" class="btn btn-ghost btn-sm">⬇ Export CSV</button><button id="roImport" class="btn btn-gold btn-sm">📥 Import monthly export</button><button id="roBack" class="btn btn-ghost btn-sm">◂ Dossier</button></div>
+  <div class="ro-bulk"><select id="roFilter" class="inp"><option value="">Show: everyone</option><option value="demo">Demonstration Team</option><option value="lion">Lion Dance Team</option><option value="nouni">Needs a uniform</option><option value="ready">Exam ready</option><option value="youth">Youth</option><option value="adult">Adult</option><option value="r100">Test ready (100%)</option><option value="r75">Almost ready (75–99%)</option><option value="nodate">Start date needs checking</option></select><select id="roSort" class="inp"><option value="">Sort: name</option><option value="new">Newest start first</option><option value="old">Oldest start first</option></select><label><input type="checkbox" id="roAll"> Select shown</label><select id="roBulk" class="inp">${SASHES.map(s => `<option>${s}</option>`).join('')}</select><button id="roApply" class="btn btn-crimson btn-sm">Set selected to this sash</button><span id="roInfo"></span></div>
   <div id="roRows"></div></div>`;
   $('roQ').oninput = e => { ro.q = e.target.value; paintRoster(); };
   $('roFilter').value = ro.f || ''; $('roFilter').onchange = e => { ro.f = e.target.value; paintRoster(); };
+  $('roSort').value = ro.s || ''; $('roSort').onchange = e => { ro.s = e.target.value; paintRoster(); };
   $('roBack').onclick = () => { rosterMode = false; renderChamber(); };
+  $('roImport').onclick = openImport; $('roExport').onclick = exportRoster;
   $('roAll').onchange = e => { roShown().forEach(s => e.target.checked ? ro.sel.add(s.id) : ro.sel.delete(s.id)); paintRoster(); };
   $('roApply').onclick = () => {
     const ids = [...ro.sel]; if (!ids.length) return toast('Tick the students first.', true);
@@ -922,16 +928,32 @@ function drawRoster(){
   };
   paintRoster();
 }
-const roShown = () => state.students.filter(s => (s.first_name + ' ' + s.last_initial).toLowerCase().includes(ro.q.trim().toLowerCase()) && (!ro.f || roFilt[ro.f](s)));
+const guessedStart = s => !!(s.joined_at && s.created_at && String(s.joined_at).slice(0, 10) >= String(s.created_at).slice(0, 10));
+const roShown = () => {
+  const L = state.students.filter(s => (s.first_name + ' ' + s.last_initial).toLowerCase().includes(ro.q.trim().toLowerCase()) && (!ro.f || roFilt[ro.f](s)));
+  const k = s => String(s.joined_at || '');
+  if (ro.s === 'new') L.sort((a, b) => k(b).localeCompare(k(a))); else if (ro.s === 'old') L.sort((a, b) => k(a).localeCompare(k(b)));
+  return L;
+};
+function exportRoster() {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const head = ['First name', 'Last initial', 'Sash', 'Stripes', 'Training since', 'Age group', 'Demo Team', 'Lion Dance Team', 'Traditional uniform', 'Readiness %', 'Last grading', 'Active'];
+  const rows = state.students.map(s => [s.first_name, s.last_initial, s.sash, s.stripes || 0, String(s.joined_at || '').slice(0, 10), s.age_group || '', s.demo_team ? 'Yes' : '', s.lion_dance_team ? 'Yes' : '', s.has_uniform ? 'Yes' : '', s.standing ? Math.round(s.standing.readiness || 0) : '', s.standing && s.standing.last_grading ? String(s.standing.last_grading).slice(0, 10) : '', s.active ? 'Yes' : 'No']);
+  const csv = [head, ...rows].map(r => r.map(q).join(',')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv' })); a.download = `tulsa-kung-fu-roster-${todayISO()}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); toast('Roster exported.');
+}
 function paintRoster(){
   if (!$('roRows')) return;
   const L = roShown(), S = state.students;
   $('roInfo').textContent = `${S.filter(s => s.active).length} active · ${S.filter(s => s.attendance_ready).length} exam ready · ${ro.sel.size} selected`;
   $('roRows').innerHTML = L.map(s => `<div class="ro-row${s.active ? '' : ' off'}" style="--sc:${SASH_HEX[s.sash] || '#999'}">
     <input type="checkbox" class="ro-sel" data-id="${s.id}" ${ro.sel.has(s.id) ? 'checked' : ''} aria-label="Select">
-    <b>${esc(s.first_name)} ${esc(s.last_initial)}.</b>
+    <b>${esc(s.first_name)} ${esc(s.last_initial)}.${s.standing ? ` <span class="hint">${Math.round(s.standing.readiness || 0)}%</span>` : ''}</b>
     <button class="icon-btn ro-ed" data-id="${s.id}" title="Edit name" aria-label="Edit name">✎</button>
     <select class="inp ro-sash" data-id="${s.id}">${SASHES.map(x => `<option${x === s.sash ? ' selected' : ''}>${x}</option>`).join('')}</select>
+    <input type="date" class="inp ro-since" data-id="${s.id}" value="${esc(String(s.joined_at || '').slice(0, 10))}" title="Training since${guessedStart(s) ? ' — looks like a placeholder, please check' : ''}" style="${guessedStart(s) ? 'border-color:#c0392b' : ''}">
+    <select class="inp ro-stripe" data-id="${s.id}" title="Stripes">${[0, 1, 2, 3].map(n => `<option value="${n}"${n === (s.stripes || 0) ? ' selected' : ''}>${n}★</option>`).join('')}</select>
     <select class="inp ro-age" data-id="${s.id}"><option value="">Age?</option><option${s.age_group === 'Youth' ? ' selected' : ''}>Youth</option><option${s.age_group === 'Adult' ? ' selected' : ''}>Adult</option></select>
     ${[['demo_team', 'Demo'], ['lion_dance_team', 'Lion'], ['has_uniform', 'Uniform']].map(([k, l]) => `<label class="ro-lab"><input type="checkbox" class="ro-flag" data-k="${k}" data-id="${s.id}" ${s[k] ? 'checked' : ''}> ${l}</label>`).join('')}
     <label class="ro-lab"><input type="checkbox" class="ro-rd" data-id="${s.id}" ${s.attendance_ready ? 'checked' : ''}> Exam ready</label>
@@ -939,6 +961,8 @@ function paintRoster(){
   const R = $('roRows');
   R.querySelectorAll('.ro-sel').forEach(c => c.onchange = () => { c.checked ? ro.sel.add(c.dataset.id) : ro.sel.delete(c.dataset.id); paintRoster(); });
   R.querySelectorAll('.ro-sash').forEach(c => c.onchange = () => roSave([c.dataset.id], { sash: c.value }));
+  R.querySelectorAll('.ro-since').forEach(c => c.onchange = () => c.value && roSave([c.dataset.id], { joined_at: c.value }));
+  R.querySelectorAll('.ro-stripe').forEach(c => c.onchange = () => roSave([c.dataset.id], { stripes: +c.value }));
   R.querySelectorAll('.ro-age').forEach(c => c.onchange = () => roSave([c.dataset.id], { age_group: c.value || null }));
   R.querySelectorAll('.ro-flag').forEach(c => c.onchange = () => roSave([c.dataset.id], { [c.dataset.k]: c.checked }));
   R.querySelectorAll('.ro-rd').forEach(c => c.onchange = () => roSave([c.dataset.id], { attendance_ready: c.checked }));
@@ -988,13 +1012,14 @@ function ageBadge(ag, ro) {
   return `<select id="ageSel" class="inp" style="width:auto;padding:2px 8px;font-size:11px;margin-left:6px"><option value="">Age group?</option><option${ag==='Youth'?' selected':''}>Youth</option><option${ag==='Adult'?' selected':''}>Adult</option></select>`;
 }
 function profileExtras(d) {
-  const s = d.student, n = Math.min(6, Math.floor(meritTotal(d) / STRIPE_POINTS));
+  const s = d.student, n = Math.min(3, s.stripes || 0);
   const patches = [
     ...(d.awards || []).map(a => ({ i: AWARD_ICON[a.kind] || '🏅', t: a.award_name + (a.year ? ' ’' + String(a.year).slice(2) : '') })),
     ...(d.certificates || []).filter(c => c.certificate_type !== 'Sash Promotion').map(c => ({ i: '📜', t: c.certificate_type })),
     ...(d.merit || []).filter(m => PLACE_ICON[m.placement]).map(m => ({ i: PLACE_ICON[m.placement], t: m.label || 'Tournament' })),
   ];
   return `${flagsHtml(d)}<div class="beltbar" style="--sc:${SASH_HEX[s.sash] || '#999'}" title="${esc(s.sash)}${n ? ' · ' + n + ' stripe' + (n > 1 ? 's' : '') : ''}">${'<i class="stripe"></i>'.repeat(n)}</div>
+  ${state.readOnly ? '' : `<div class="hint" style="margin-top:6px">Stripes <select id="stripeSel" class="inp" style="width:auto;padding:2px 8px;font-size:11px">${[0, 1, 2, 3].map(k => `<option${k === n ? ' selected' : ''}>${k}</option>`).join('')}</select></div>`}
   <div class="patches">${patches.map(p => `<div class="patch"><span>${p.i}</span>${esc(p.t)}</div>`).join('') || '<span class="hint">Patches and awards appear here as they are earned.</span>'}</div>
   <div class="hint" style="margin-top:12px">Lineage</div>
   <div class="chain">${GENERATIONS.filter(g => g.gen <= 11).reverse().map((g, i, a) => `<button data-gen="${g.gen}">${esc(g.name.replace(/^Sifu /, ''))}</button>${i < a.length - 1 ? '<i>›</i>' : ''}`).join('')}</div>`;
@@ -1002,13 +1027,12 @@ function profileExtras(d) {
 const sifuToolboxHtml = ro => ro ? '' : `<div class="panel"><div class="section-title" style="margin-top:0">Sifu Toolbox</div><div class="toolbox">
   <button class="btn btn-gold btn-sm" data-tool="exam">📝 Record Exam</button><button class="btn btn-gold btn-sm" data-tool="merit">＋ Merit Points</button>
   <button class="btn btn-gold btn-sm" data-tool="stat">📏 Record Stat</button><button class="btn btn-gold btn-sm" data-tool="award">🏅 Award / Certificate</button>
-  <button class="btn btn-gold btn-sm" data-tool="cred">🪪 Add Credential</button><button class="btn btn-ghost btn-sm" data-tool="student">✎ Edit Student</button><button class="btn btn-ghost btn-sm" data-tool="note">✎ Chronicle Note</button></div></div>`;
+  <button class="btn btn-gold btn-sm" data-tool="cred">🪪 Add Credential</button><button class="btn btn-gold btn-sm" data-tool="titles">🏆 Titles & Points</button><button class="btn btn-ghost btn-sm" data-tool="student">✎ Edit Student</button><button class="btn btn-ghost btn-sm" data-tool="note">✎ Chronicle Note</button></div></div>`;
 function meritHtml(d, ro) {
   const ev = d.merit || [], total = meritTotal(d), into = total % STRIPE_POINTS, by = {};
   ev.forEach(m => by[m.category] = (by[m.category] || 0) + m.points);
   return `<div class="panel"><div class="section-title" style="margin-top:0">Merit & Standing</div>
-  <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font:700 26px Cinzel,serif;color:var(--gold-bright)">${total} <small style="font:500 12px Inter,sans-serif">pts</small></span><span class="hint">${Math.floor(total / STRIPE_POINTS)} stripe(s) · ${STRIPE_POINTS - into} to the next</span></div>
-  <div class="bar" style="margin:8px 0 12px"><i style="width:${into / STRIPE_POINTS * 100}%"></i></div>
+  <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font:700 26px Cinzel,serif;color:var(--gold-bright)">${total} <small style="font:500 12px Inter,sans-serif">pts</small></span><span class="hint">merit points</span></div>
   ${Object.entries(by).map(([c, v]) => { const m = MERIT_CATS[c] || MERIT_CATS.other; return `<div class="statrow"><span>${m.icon} ${m.label}</span><b>${v}</b></div>`; }).join('')}
   ${ev.slice(0, 6).map(m => `<div class="statrow" style="color:var(--silk-dim)"><span>${fmtDate(m.event_date)} · ${esc(m.label || '')}${m.placement ? ' · ' + esc(m.placement) : ''}</span><span>+${m.points}${ro ? '' : rowTools('merit_events', m.id)}</span></div>`).join('') || '<p class="hint">No merit logged yet.</p>'}</div>`;
 }
@@ -1120,6 +1144,7 @@ function wireDossierTools(d, ro) {
   document.querySelectorAll('[data-gen]').forEach(b => b.onclick = () => openGenModal(GENERATIONS.find(g => g.gen === +b.dataset.gen)));
   if (ro) return;
   document.querySelectorAll('.pips.edit .pip').forEach(p => p.onclick = () => { const key = p.parentElement.dataset.key, i = +p.dataset.i, cur = d.profile[key] || 0; saveProfile({ [key]: i + 1 === cur ? i : i + 1 }); });
+  const sx = $('stripeSel'); if (sx) sx.onchange = () => saveStudent({ stripes: +sx.value });
   const rt = $('readyToggle'); if (rt) rt.onclick = () => saveStudent({ attendance_ready: !d.student.attendance_ready });
   const ag = $('ageSel'); if (ag) ag.onchange = () => saveProfile({ age_group: ag.value || null });
   document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => TOOLS[b.dataset.tool]());
@@ -1148,7 +1173,7 @@ function pathData(sash) {
   if (!rows.length) return { focus: st.focus, review: st.review.join(' · '), groups: st.groups.map(g => ({ t: g.t, items: g.items.map(i => ({ n: i.n, tbd: !!i.tbd })) })) };
   const info = (state.sashInfo || {})[sash], groups = [];
   rows.forEach(r => { let g = groups.find(x => x.t === r.category); if (!g) groups.push(g = { t: r.category, items: [] }); g.items.push({ id: r.id, n: r.name, tbd: r.tbd }); });
-  return { focus: info ? info.focus : st.focus, review: info ? info.review : st.review.join(' · '), groups };
+  return { focus: info ? info.focus : st.focus, review: info ? info.review : st.review.join(' · '), classes: info ? info.classes_required : null, days: info ? info.days_required : null, groups };
 }
 const pe = {
   async done(res, msg) { if (res.error) return toast('Could not save: ' + res.error.message, true); closeModal(); toast(msg || 'Saved.'); await loadLineage(); },
@@ -1156,8 +1181,9 @@ const pe = {
     const i = pathData(pathSel);
     openModal(`Edit ${pathSel}`, `<div class="field"><label>Focus</label><textarea id="peF" class="inp">${esc(i.focus)}</textarea></div>
     <div class="field"><label>Review line (what students review at this level)</label><textarea id="peR" class="inp">${esc(i.review)}</textarea></div>
+    <div class="form-row"><div class="field"><label>Classes to be test-ready</label><input id="peC" type="number" class="inp" value="${i.classes ?? ''}"></div><div class="field"><label>Days at this level</label><input id="peD" type="number" class="inp" value="${i.days ?? ''}"></div></div>
     <button id="peGo" class="btn btn-gold" style="width:100%">Save</button>`);
-    $('peGo').onclick = async () => pe.done(await db.from('sash_info').upsert({ sash: pathSel, focus: $('peF').value.trim(), review: $('peR').value.trim() }), 'Saved.');
+    $('peGo').onclick = async () => pe.done(await db.from('sash_info').upsert({ sash: pathSel, focus: $('peF').value.trim(), review: $('peR').value.trim(), classes_required: $('peC').value === '' ? null : +$('peC').value, days_required: $('peD').value === '' ? null : +$('peD').value }), 'Saved.');
   },
   add(group) {
     openModal(`Add to “${group}”`, `<div class="field"><label>Item</label><textarea id="peN" class="inp" placeholder="e.g. Combination 3 (both sides): …"></textarea></div>
@@ -1248,7 +1274,8 @@ function openEditRow(t, id) {
 const FLAGS = [['demo_team', '🥋', 'Demonstration Team'], ['lion_dance_team', '🦁', 'Lion Dance Team'], ['has_uniform', '👘', 'Traditional Uniform']];
 function flagsHtml(d) {
   const ro = state.readOnly;
-  return `<div class="patches" style="margin-top:12px">${FLAGS.map(([k, ic, lb]) => {
+  const tt = titleFor(standingPoints(d).total);
+  return `<div class="patches" style="margin-top:12px">${tt ? `<div class="patch" style="border-style:solid;border-color:var(--gold)"><span>${tt.icon}</span>${esc(tt.name)}</div>` : ''}${FLAGS.map(([k, ic, lb]) => {
     const on = !!d.profile[k], mark = k === 'has_uniform' ? (on ? ' ✔' : (ro ? ': not yet' : ' ✖')) : (on ? ' ✔' : '');
     if (ro) return (on || k === 'has_uniform') ? `<div class="patch" style="${on ? '' : 'opacity:.55'}"><span>${ic}</span>${lb}${mark}</div>` : '';
     return `<button class="patch" data-flag="${k}" style="cursor:pointer;${on ? 'border-style:solid;border-color:var(--gold)' : 'opacity:.55'}"><span>${ic}</span>${lb}${mark}</button>`;
@@ -1273,7 +1300,130 @@ TOOLS.student = function () {
     state.students = state.students.filter(x => x.id !== s.id); state.currentStudentId = state.students[0] ? state.students[0].id : null; loadLineage(); renderChamber();
   };
 };
-const roFilt = { demo: s => s.demo_team, lion: s => s.lion_dance_team, nouni: s => !s.has_uniform, ready: s => s.attendance_ready, youth: s => s.age_group === 'Youth', adult: s => s.age_group === 'Adult' };
+const roFilt = { demo: s => s.demo_team, lion: s => s.lion_dance_team, nouni: s => !s.has_uniform, ready: s => s.attendance_ready, youth: s => s.age_group === 'Youth', adult: s => s.age_group === 'Adult', r100: s => s.standing && s.standing.readiness >= 99.99, r75: s => s.standing && s.standing.readiness >= 75 && s.standing.readiness < 99.99, nodate: s => guessedStart(s) };
+
+/* ---------------- Monthly export import, standing, points & titles ---------------- */
+const rules = () => ({ per_class: 1, per_month: 10, ...((state.settings || {}).points || {}) });
+const titlesList = () => (state.titles || []).slice().sort((a, b) => a.min_points - b.min_points);
+const titleFor = pts => titlesList().filter(t => t.min_points <= pts).pop();
+const nextTitle = pts => titlesList().find(t => t.min_points > pts);
+function standingPoints(d) {
+  const j = d.student.joined_at ? new Date(d.student.joined_at) : null, months = j && !isNaN(j) ? Math.max(0, Math.floor((Date.now() - j) / (30.4375 * 864e5))) : 0;
+  const time = months * rules().per_month, merit = meritTotal(d);
+  return { months, time, merit, total: time + merit };
+}
+function standingHtml(d, ro) {
+  const st = d.standing, p = standingPoints(d), cur = titleFor(p.total), nx = nextTitle(p.total);
+  const bar = (v, req, lab) => req ? `<div class="statrow"><span>${lab}</span><span>${v ?? 0} / ${req}</span></div><div class="bar" style="margin-bottom:8px"><i style="width:${Math.min(100, (v || 0) / req * 100)}%"></i></div>` : '';
+  const base = cur ? cur.min_points : 0;
+  return `<div class="panel"><div class="section-title" style="margin-top:0">Standing & Title</div>
+  <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><div style="font:700 22px Cinzel,serif;color:var(--gold-bright)">${cur ? cur.icon + ' ' + esc(cur.name) : '—'}</div><div class="hint">${p.total} points</div></div>
+  ${cur && cur.description ? `<div class="hint">${esc(cur.description)}</div>` : ''}
+  ${nx ? `<div class="bar" style="margin:8px 0 2px"><i style="width:${Math.min(100, (p.total - base) / (nx.min_points - base) * 100)}%"></i></div><div class="hint">${nx.min_points - p.total} points to ${nx.icon} ${esc(nx.name)}</div>` : ''}
+  <div class="hint" style="margin:8px 0 12px">${p.months} months of training = ${p.time} points · ${p.merit} merit points (classes attended, tournaments, service)</div>
+  ${st ? `${bar(st.total_attendance, st.attendance_required, 'Classes toward the next test')}${bar(st.days_at_rank, st.days_required, 'Days at this level')}
+    <div class="statrow"><span>Test readiness</span><b>${Math.round(st.readiness || 0)}%</b></div>
+    ${st.last_grading ? `<div class="statrow"><span>Last grading</span><span>${fmtDate(st.last_grading)}</span></div>` : ''}
+    ${(st.clubs || []).length ? `<div class="patches">${st.clubs.map(c => `<div class="patch"><span>🎯</span>${esc(c)}</div>`).join('')}</div>` : ''}
+    <div class="hint" style="margin-top:8px">As of ${fmtDate(st.as_of)}</div>` : (ro ? '' : '<p class="hint">No monthly export imported yet. Use Manage Roster → Import monthly export.</p>')}</div>`;
+}
+function parseCSV(text) {
+  const rows = []; let row = [], cur = '', q = false; text = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; if (row.some(x => x.trim() !== '')) rows.push(row); row = []; }
+    else cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); if (row.some(x => x.trim() !== '')) rows.push(row); }
+  const head = (rows.shift() || []).map(x => x.trim());
+  return rows.map(r => Object.fromEntries(head.map((k, i) => [k, (r[i] || '').trim()])));
+}
+const nameKey = (f, l) => String(f || '').toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z]/g, '') + '|' + String(l || '').trim().charAt(0).toLowerCase();
+const rankSplit = r => { const m = /^(.*?Sash)(?:\s+(\d)\s+Stripes?|\s+Rank\s+(\d))?$/i.exec(String(r || '').trim()); return m ? { sash: m[1].trim().replace(/\s+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()), stripes: +(m[2] || m[3] || 0) } : null; };
+const PROGRAMS = ['San Shou (San Da) Sparring Club', 'San Shou (San Da)', 'Sparring Club', 'Lion Dance Team', 'Ten Tigers Team', 'Demo Team', 'Leadership', 'Tai Chi'];
+const progList = s => { let t = String(s || ''); const out = []; PROGRAMS.forEach(p => { if (t.includes(p)) { out.push(p); t = t.split(p).join(' '); } }); return out; };
+const isoDate = d => { if (!d) return null; if (/^\d{4}-\d{2}-\d{2}/.test(d)) return d.slice(0, 10); const x = new Date(d); return isNaN(x) ? null : x.toISOString().slice(0, 10); };
+function openImport() {
+  openModal('Import monthly export', `<p class="modal-sub">Choose the CSV exported from your school system. It is read in your browser. Birthdates and last names are used only to match students and work out Youth/Adult, and are never saved.</p>
+    <input type="file" id="imFile" accept=".csv,text/csv" class="inp"><div id="imOut"></div>`);
+  $('imFile').onchange = async e => { const f = e.target.files[0]; if (f) imPlan(parseCSV(await f.text())); };
+}
+function imPlan(rows) {
+  const byKey = {}; state.students.forEach(s => { byKey[nameKey(s.first_name, s.last_initial)] = s; });
+  const num = v => { const n = parseFloat(v); return isNaN(n) ? null : n; }, plan = [], fresh = [], ref = new Date();
+  rows.forEach(r => {
+    const s = byKey[nameKey(r['First'], r['Last'])];
+    const dob = r['DOB'] ? new Date(r['DOB'] + 'T12:00:00') : null, age = dob && !isNaN(dob) ? Math.floor((ref - dob) / 31557600000) : null;
+    const att = num(r['Total Attendance']), aReq = num(r['Attendance Required']), dAt = num(r['Days At Rank']), dReq = num(r['Days Required']);
+    let score = num(r['Elegibility Score'] ?? r['Eligibility Score']);
+    if (score == null && aReq) score = Math.round(Math.min(1, (att || 0) / aReq, dReq ? (dAt || 0) / dReq : 1) * 100);
+    const item = { rk: rankSplit(r['Rank']), age_group: age == null ? null : (age < 18 ? 'Youth' : 'Adult'), joined: isoDate(r['Joined On']),
+      st: { total_attendance: att, attendance_required: aReq, days_at_rank: dAt, days_required: dReq, readiness: score, last_grading: isoDate(r['Last Grading Date']), clubs: progList(r['Clubs']) } };
+    if (s) plan.push({ s, ...item }); else fresh.push({ first: String(r['First'] || '').trim(), init: String(r['Last'] || '').trim().charAt(0).toUpperCase(), ...item });
+  });
+  const diffs = plan.filter(p => p.rk && SASHES.includes(p.rk.sash) && (p.rk.sash !== p.s.sash || p.rk.stripes !== (p.s.stripes || 0)));
+  const cb = (id, on, text) => `<label class="ro-lab" style="display:block;margin:6px 0"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${text}</label>`;
+  $('imOut').innerHTML = `<p style="margin-top:12px"><b>${plan.length}</b> matched in Lineage · <b>${fresh.length}</b> not in Lineage yet</p>
+    ${cb('imJ', true, '“Training since” start dates')}
+    ${cb('imS', true, 'Standing, readiness, and attendance points')}
+    ${cb('imA', true, 'Youth / Adult (worked out from birthdate)')}
+    ${cb('imC', true, 'Demo Team and Lion Dance flags from clubs')}
+    ${cb('imR', false, `Sash and stripes (${diffs.length} differ${diffs.length ? ': ' + esc(diffs.slice(0, 6).map(p => `${p.s.first_name} ${p.s.last_initial}. ${p.s.sash}${p.s.stripes ? ' ' + p.s.stripes + '★' : ''} → ${p.rk.sash}${p.rk.stripes ? ' ' + p.rk.stripes + '★' : ''}`).join('; ')) + (diffs.length > 6 ? '…' : '') : ''})`)}
+    ${fresh.length ? cb('imN', false, `Add the ${fresh.length} new student${fresh.length > 1 ? 's' : ''} to Lineage: ${esc(fresh.slice(0, 12).map(f => f.first + ' ' + f.init + '.').join(', '))}${fresh.length > 12 ? '…' : ''}<br><span class="hint">Check these names first. A spelling difference would create a duplicate.</span>`) : ''}
+    <button id="imGo" class="btn btn-gold" style="width:100%;margin-top:12px" ${plan.length || fresh.length ? '' : 'disabled'}>Import</button>`;
+  $('imGo').onclick = () => imApply(plan, fresh, { standing: $('imS').checked, age: $('imA').checked, joined: $('imJ').checked, clubs: $('imC').checked, rank: $('imR').checked, add: !!($('imN') && $('imN').checked) });
+}
+async function imApply(plan, fresh, o) {
+  const fail = m => { $('imGo').disabled = false; $('imGo').textContent = 'Try again'; toast(m, true); };
+  $('imGo').disabled = true; $('imGo').textContent = 'Importing…';
+  const asOf = todayISO(); let added = 0;
+  if (o.add && fresh.length) {
+    const ins = await db.from('students').insert(fresh.map(f => ({ first_name: f.first, last_initial: f.init, sash: f.rk && SASHES.includes(f.rk.sash) ? f.rk.sash : 'White Sash', stripes: f.rk ? f.rk.stripes : 0, joined_at: f.joined || asOf, active: true }))).select('id, first_name, last_initial');
+    if (ins.error) return fail('Could not add new students: ' + ins.error.message);
+    await db.from('student_private').insert((ins.data || []).map(r => ({ student_id: r.id })));
+    (ins.data || []).forEach(r => { const f = fresh.find(x => x.first === r.first_name && x.init === r.last_initial); if (f) { plan.push({ ...f, s: r }); added++; } });
+  }
+  let pts = 0;
+  if (o.standing) {
+    const { data: ex } = await db.from('student_standing').select('student_id, total_attendance'), prev = {}; (ex || []).forEach(x => { prev[x.student_id] = x.total_attendance; });
+    const up = await db.from('student_standing').upsert(plan.map(p => ({ student_id: p.s.id, as_of: asOf, ...p.st, updated_at: new Date().toISOString() })));
+    if (up.error) return fail('Could not import: ' + up.error.message);
+    const per = rules().per_class, ev = [];
+    plan.forEach(p => { const now = p.st.total_attendance, was = prev[p.s.id]; if (now == null || !per) return; const delta = was == null ? now : (now >= was ? now - was : now);
+      if (delta > 0) ev.push({ student_id: p.s.id, category: 'attendance', points: delta * per, label: `Classes attended (${delta}) · import ${asOf}`, event_date: asOf }); });
+    if (ev.length) await db.from('merit_events').insert(ev); pts = ev.reduce((a, e) => a + e.points, 0);
+  }
+  await Promise.all(plan.map(async p => { const pv = {}, st = {};
+    if (o.age && p.age_group) pv.age_group = p.age_group;
+    if (o.clubs) { pv.demo_team = p.st.clubs.includes('Demo Team'); pv.lion_dance_team = p.st.clubs.includes('Lion Dance Team'); }
+    if (o.joined && p.joined) st.joined_at = p.joined;
+    if (o.rank && p.rk && SASHES.includes(p.rk.sash)) { st.sash = p.rk.sash; st.stripes = p.rk.stripes; }
+    if (Object.keys(pv).length) await db.from('student_private').update(pv).eq('student_id', p.s.id);
+    if (Object.keys(st).length) await db.from('students').update(st).eq('id', p.s.id); }));
+  await loadStudentsForAdmin(); await loadLineage(); closeModal(); paintRoster();
+  toast(`Imported ${plan.length} students${added ? ` (${added} new)` : ''}${o.standing ? ` · ${pts} attendance points added` : ''}.`);
+}
+TOOLS.titles = function () {
+  const rl = rules(), L = titlesList(), gone = [];
+  const row = t => `<div class="ro-row" data-tid="${t.id || ''}" style="--sc:var(--gold)"><input class="inp tt-i" style="width:56px" maxlength="4" value="${esc(t.icon)}"><input class="inp tt-n" style="flex:1 1 130px" value="${esc(t.name)}" placeholder="Title"><input class="inp tt-p" type="number" style="width:92px" value="${t.min_points}" title="Points needed"><button class="icon-btn tt-x" title="Remove" aria-label="Remove">✕</button></div>`;
+  openModal('Titles & Points', `<p class="modal-sub">Points = months of training × the monthly rate, plus merit points (classes attended from each import, tournaments, service). A title is earned at its point total.</p>
+    <div class="form-row"><div class="field"><label>Points per month trained</label><input id="ttM" type="number" class="inp" value="${rl.per_month}"></div><div class="field"><label>Points per class attended</label><input id="ttC" type="number" class="inp" value="${rl.per_class}"></div></div>
+    <div id="ttRows">${L.map(row).join('')}</div><button id="ttAdd" class="btn btn-ghost btn-sm" style="margin:8px 0">＋ Add a title</button>
+    <button id="ttGo" class="btn btn-gold" style="width:100%">Save</button>`);
+  const wire = () => document.querySelectorAll('#ttRows .tt-x').forEach(b => b.onclick = () => { const r = b.closest('.ro-row'); if (r.dataset.tid) gone.push(r.dataset.tid); r.remove(); });
+  wire(); $('ttAdd').onclick = () => { $('ttRows').insertAdjacentHTML('beforeend', row({ icon: '🏅', name: '', min_points: 0 })); wire(); };
+  $('ttGo').onclick = async () => {
+    const rowsEl = [...document.querySelectorAll('#ttRows .ro-row')];
+    for (const r of rowsEl) { const name = r.querySelector('.tt-n').value.trim(); if (!name) continue; const rec = { name, icon: r.querySelector('.tt-i').value.trim() || '🏅', min_points: parseInt(r.querySelector('.tt-p').value, 10) || 0 };
+      const res = r.dataset.tid ? await db.from('titles').update(rec).eq('id', r.dataset.tid) : await db.from('titles').insert(rec); if (res.error) return toast('Could not save: ' + res.error.message, true); }
+    for (const id of gone) await db.from('titles').delete().eq('id', id);
+    const s = await db.from('site_settings').upsert({ key: 'points', value: { per_month: +$('ttM').value || 0, per_class: +$('ttC').value || 0 } }); if (s.error) return toast('Could not save: ' + s.error.message, true);
+    await loadLineage(); closeModal(); toast('Titles & points saved.'); openStudentDossier(state.dossier.student.id, false);
+  };
+};
 
 /* ---------------- Scroll animation ---------------- */
 $('sealBtn').addEventListener('click', () => {
@@ -1328,7 +1478,7 @@ async function openStudentDossier(id, readonly) {
     // loaded via get_student_dossier elsewhere
     drawDossier(); return;
   }
-  const [{ data: stud }, { data: priv }, { data: prog }, { data: jrn }, { data: exm }, { data: cert }, { data: sts }, { data: awd }, { data: mer }, { data: crd }] = await Promise.all([
+  const [{ data: stud }, { data: priv }, { data: prog }, { data: jrn }, { data: exm }, { data: cert }, { data: sts }, { data: awd }, { data: mer }, { data: crd }, { data: std }] = await Promise.all([
     db.from('students').select('*').eq('id', id).maybeSingle(),
     db.from('student_private').select('*').eq('student_id', id).maybeSingle(),
     db.from('student_progress').select('*').eq('student_id', id),
@@ -1339,12 +1489,13 @@ async function openStudentDossier(id, readonly) {
     db.from('student_awards').select('*').eq('student_id', id).order('awarded_on', { ascending: false }),
     db.from('merit_events').select('*').eq('student_id', id).order('event_date', { ascending: false }),
     db.from('credentials').select('*').eq('student_id', id).order('issued_on', { ascending: false }),
+    db.from('student_standing').select('*').eq('student_id', id).maybeSingle(),
   ]);
   if (!stud) { body.innerHTML = '<div class="panel empty">Student not found.</div>'; return; }
   state.dossier = {
     student: stud, profile: priv || {},
     progress: prog || [], journal: jrn || [], exams: exm || [], certificates: cert || [],
-    stats: sts || [], awards: awd || [], merit: mer || [], credentials: crd || [],
+    stats: sts || [], awards: awd || [], merit: mer || [], credentials: crd || [], standing: std || null,
   };
   state.readOnly = false;
   state.currentStudentId = id;
@@ -1417,7 +1568,7 @@ function drawDossier() {
       ${d.profile.bio ? `<p class="hint" style="margin-top:12px;font-family:'Cormorant Garamond',serif;font-size:16px;font-style:italic">${esc(d.profile.bio)}</p>` : ''}
     </div>
 
-    ${sifuToolboxHtml(ro)}${meritHtml(d, ro)}
+    ${sifuToolboxHtml(ro)}${standingHtml(d, ro)}${meritHtml(d, ro)}
     <div class="panel">
       <div class="section-title" style="margin-top:0">Training Chronicle</div>
       ${journal}
