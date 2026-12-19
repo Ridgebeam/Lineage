@@ -463,6 +463,7 @@ select.inp option{background:var(--obsidian-2)}
 <nav class="tabs" aria-label="Views">
   <button class="tab-btn active" data-tab="lineage">Lineage Scroll</button>
   <button class="tab-btn" data-tab="path">The Path</button>
+  <button class="tab-btn" data-tab="study">Study</button>
   <button class="tab-btn" data-tab="chamber">Inner Chamber</button>
   <button class="tab-btn" data-tab="verify">Verify</button>
 </nav>
@@ -529,6 +530,12 @@ select.inp option{background:var(--obsidian-2)}
   <section id="view-path" class="view hidden">
     <div class="hero"><h1>THE PATH</h1><div class="sub">How we teach, test, and advance every student</div><div class="rule"></div></div>
     <div id="pathBody"></div>
+  </section>
+
+  <!-- ============ STUDY ============ -->
+  <section id="view-study" class="view hidden">
+    <div class="hero"><h1>STUDY</h1><div class="sub">Know the art. Honor the lineage.</div><div class="rule"></div></div>
+    <div id="studyBody"></div>
   </section>
 
   <!-- ============ VERIFY ============ -->
@@ -647,7 +654,8 @@ function pips(n) {
 document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => showTab(btn.dataset.tab)));
 function showTab(tab) {
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-  ['lineage','path','chamber','verify'].forEach(v => $('view-'+v).classList.toggle('hidden', v !== tab));
+  ['lineage','path','study','chamber','verify'].forEach(v => $('view-'+v).classList.toggle('hidden', v !== tab));
+  if (tab === 'study') renderStudy();
   if (tab === 'chamber') renderChamber();
   if (tab === 'path') renderPath();
 }
@@ -747,7 +755,9 @@ async function loadLineage() {
   const { data: si } = await db.from('sash_info').select('*'); state.sashInfo = {}; (si || []).forEach(i => { state.sashInfo[i.sash] = i; });
   const { data: tl } = await db.from('titles').select('*'); state.titles = tl || [];
   const { data: ss } = await db.from('site_settings').select('*'); state.settings = {}; (ss || []).forEach(x => { state.settings[x.key] = x.value; });
+  const { data: eq } = await db.from('exam_questions').select('*').order('position'); state.questions = eq || [];
   if ($('view-path') && !$('view-path').classList.contains('hidden')) renderPath();
+  if ($('view-study') && !$('view-study').classList.contains('hidden')) renderStudy();
   state.roster = studs || [];
   const { data: ach } = await db.rpc('get_public_achievements');
   state.ach = {}; (ach || []).forEach(a => { state.ach[a.id] = a; });
@@ -1424,6 +1434,82 @@ TOOLS.titles = function () {
     await loadLineage(); closeModal(); toast('Titles & points saved.'); openStudentDossier(state.dossier.student.id, false);
   };
 };
+
+/* ---------------- Study: open-book written exams ---------------- */
+const STUDY_KEY = 'tkf_study_notes_v1';
+const studyStore = { get() { try { return JSON.parse(localStorage.getItem(STUDY_KEY) || '{}'); } catch (e) { return {}; } }, set(v) { try { localStorage.setItem(STUDY_KEY, JSON.stringify(v)); } catch (e) {} } };
+let studySash = 'Black Sash';
+const examKey = () => 'written_exam_' + studySash.split(' ')[0].toLowerCase();
+const examMeta = () => ({ intro: 'This is an “Open Book” exam. Use the lineage pages and your notes, and turn it in to Sifu by the due date.', due: '', ...((state.settings || {})[examKey()] || {}) });
+const studyQs = () => (state.questions || []).filter(q => q.sash === studySash).sort((a, b) => a.position - b.position);
+function linkBtn(q) {
+  if (!q.link_kind) return '';
+  let label;
+  if (q.link_kind === 'gen') { const g = GENERATIONS.find(x => String(x.gen) === String(q.link_ref)); if (!g) return ''; label = 'Look in the scroll: ' + g.name; }
+  else if (q.link_kind === 'path') label = 'Look in The Path: ' + q.link_ref; else label = 'Look in the Lineage Scroll';
+  return `<button class="btn btn-ghost btn-sm" data-ql="${q.id}">📍 ${esc(label)}</button>`;
+}
+function renderStudy() {
+  if (!$('studyBody')) return;
+  const adm = !!state.isAdmin, qs = studyQs(), notes = studyStore.get(), m = examMeta(), done = qs.filter(q => (notes[q.id] || {}).done).length;
+  $('studyBody').innerHTML = `<div class="panel pcard"><h3>${esc(studySash)} Written Exam</h3>
+    <p>${esc(m.intro)}${m.due ? ` <b>Due: ${esc(m.due)}</b>` : ''}</p>
+    <p class="hint">${qs.length} questions · ${done} marked answered on this device. Your notes are saved only on this device.</p>
+    <div class="toolbox"><button class="btn btn-ghost btn-sm" id="stPrint">🖨 Print the exam</button>${adm ? '<button class="btn btn-gold btn-sm" id="stAdd">＋ Add question</button><button class="btn btn-ghost btn-sm" id="stMeta">✎ Exam details</button>' : ''}</div></div>
+  ${qs.map((q, i) => `<div class="panel pcard"><div style="display:flex;gap:12px;align-items:flex-start"><b style="font:700 18px Cinzel,serif;color:var(--gold-bright)">${i + 1}</b><div style="flex:1">
+    <p style="margin:0 0 6px">${esc(q.question)}${q.published ? '' : ' <span class="badge">hidden</span>'}</p>
+    ${q.study_notes ? `<p class="hint" style="white-space:pre-wrap">📖 ${esc(q.study_notes)}</p>` : ''}
+    <div class="toolbox">${linkBtn(q)}${adm ? `<button class="icon-btn" data-sq="up" data-id="${q.id}" aria-label="Move up">▲</button><button class="icon-btn" data-sq="down" data-id="${q.id}" aria-label="Move down">▼</button><button class="icon-btn" data-sq="edit" data-id="${q.id}" aria-label="Edit">✎</button>` : ''}</div>
+    <textarea class="inp st-note" data-id="${q.id}" placeholder="Your notes (saved on this device only)" style="margin-top:8px;min-height:64px">${esc((notes[q.id] || {}).note || '')}</textarea>
+    <label class="ro-lab" style="display:block;margin-top:6px"><input type="checkbox" class="st-done" data-id="${q.id}" ${(notes[q.id] || {}).done ? 'checked' : ''}> I’ve answered this</label></div></div></div>`).join('') || '<div class="panel pcard"><p class="hint">No questions yet.</p></div>'}
+  <div class="panel pcard"><h3>Keep studying</h3><p>Every answer starts with the lineage and the curriculum.</p>
+    <div class="toolbox"><button class="btn btn-ghost btn-sm" data-go="lineage">📜 Lineage Scroll</button><button class="btn btn-ghost btn-sm" data-go="path">🥋 The Path</button></div>
+    <p class="hint" style="margin-top:10px">More study tools are coming: flashcards, a glossary of terms, and exams for other sashes.</p></div>`;
+  const B = $('studyBody');
+  B.querySelectorAll('.st-note').forEach(t => t.oninput = () => { const s = studyStore.get(); s[t.dataset.id] = { ...(s[t.dataset.id] || {}), note: t.value }; studyStore.set(s); });
+  B.querySelectorAll('.st-done').forEach(c => c.onchange = () => { const s = studyStore.get(); s[c.dataset.id] = { ...(s[c.dataset.id] || {}), done: c.checked }; studyStore.set(s); renderStudy(); });
+  B.querySelectorAll('[data-ql]').forEach(b => b.onclick = () => { const q = (state.questions || []).find(x => x.id === b.dataset.ql); if (!q) return;
+    if (q.link_kind === 'gen') openGenModal(GENERATIONS.find(g => String(g.gen) === String(q.link_ref))); else if (q.link_kind === 'path') openPath(q.link_ref); else showTab('lineage'); });
+  B.querySelectorAll('[data-go]').forEach(b => b.onclick = () => b.dataset.go === 'path' ? openPath('White Sash') : showTab(b.dataset.go));
+  B.querySelectorAll('[data-sq]').forEach(b => b.onclick = () => b.dataset.sq === 'edit' ? stEdit(b.dataset.id) : stMove(b.dataset.id, b.dataset.sq === 'up' ? -1 : 1));
+  $('stPrint').onclick = printExam; if ($('stAdd')) $('stAdd').onclick = () => stEdit(null); if ($('stMeta')) $('stMeta').onclick = stMeta;
+}
+function printExam() {
+  const qs = studyQs(), m = examMeta(), w = window.open('', '_blank'); if (!w) return toast('Please allow pop-ups to print.', true);
+  w.document.write(`<html><head><title>${esc(studySash)} Written Exam</title><style>body{font:16px Georgia,serif;max-width:720px;margin:30px auto;line-height:1.5}h1{text-align:center;font-size:22px}.q{margin:20px 0 6px}.ln{border-bottom:1px solid #999;height:28px}</style></head><body><h1>Hung Gar ${esc(studySash)} Written Exam</h1><p style="text-align:center">${esc(m.intro)}${m.due ? ' Due: ' + esc(m.due) : ''}</p><p>Name: ______________________ &nbsp; Date: ____________</p>${qs.map((q, i) => `<div class="q"><b>${i + 1}.</b> ${esc(q.question)}</div><div class="ln"></div><div class="ln"></div><div class="ln"></div>`).join('')}</body></html>`);
+  w.document.close(); w.focus(); w.print();
+}
+function stEdit(id) {
+  const q = id ? (state.questions || []).find(x => x.id === id) : { question: '', study_notes: '', link_kind: null, link_ref: null, published: true }; if (!q) return;
+  const gens = GENERATIONS.filter(g => g.gen <= 11);
+  openModal(id ? 'Edit question' : 'Add question', `<div class="field"><label>Question</label><textarea id="sqQ" class="inp">${esc(q.question)}</textarea></div>
+    <div class="field"><label>Study notes (shown to students; leave blank for none)</label><textarea id="sqN" class="inp">${esc(q.study_notes || '')}</textarea></div>
+    <div class="form-row"><div class="field"><label>“Look here” button</label><select id="sqK" class="inp"><option value="">None</option><option value="gen"${q.link_kind === 'gen' ? ' selected' : ''}>A master on the scroll</option><option value="path"${q.link_kind === 'path' ? ' selected' : ''}>A sash on The Path</option><option value="lineage"${q.link_kind === 'lineage' ? ' selected' : ''}>The Lineage Scroll</option></select></div>
+    <div class="field"><label>Which one</label><select id="sqR" class="inp"></select></div></div>
+    <label class="ro-lab"><input type="checkbox" id="sqP" ${q.published ? 'checked' : ''}> Visible to everyone</label>
+    <div style="display:flex;gap:8px;margin-top:12px"><button id="sqGo" class="btn btn-gold" style="flex:1">Save</button>${id ? '<button id="sqDel" class="btn btn-crimson btn-sm">Delete</button>' : ''}</div>`);
+  const fill = () => { const k = $('sqK').value; $('sqR').innerHTML = k === 'gen' ? gens.map(g => `<option value="${g.gen}"${String(q.link_ref) === String(g.gen) ? ' selected' : ''}>${esc(g.name)}</option>`).join('') : k === 'path' ? SASHES.map(s => `<option${q.link_ref === s ? ' selected' : ''}>${s}</option>`).join('') : '<option value="">—</option>'; $('sqR').disabled = !(k === 'gen' || k === 'path'); };
+  $('sqK').onchange = fill; fill();
+  $('sqGo').onclick = async () => {
+    const question = $('sqQ').value.trim(); if (!question) return toast('Enter the question.', true);
+    const k = $('sqK').value || null, rec = { question, study_notes: $('sqN').value.trim() || null, link_kind: k, link_ref: (k === 'gen' || k === 'path') ? $('sqR').value : null, published: $('sqP').checked };
+    const res = id ? await db.from('exam_questions').update(rec).eq('id', id) : await db.from('exam_questions').insert({ ...rec, sash: studySash, position: Math.max(0, ...(state.questions || []).filter(x => x.sash === studySash).map(x => x.position)) + 1 });
+    if (res.error) return toast('Could not save: ' + res.error.message, true); closeModal(); toast('Saved.'); await loadLineage();
+  };
+  if (id) $('sqDel').onclick = async () => { if (!confirm('Delete this question?')) return; const r = await db.from('exam_questions').delete().eq('id', id); if (r.error) return toast('Could not delete: ' + r.error.message, true); closeModal(); toast('Deleted.'); await loadLineage(); };
+}
+async function stMove(id, dir) {
+  const qs = studyQs(), i = qs.findIndex(x => x.id === id), o = qs[i + dir]; if (i < 0 || !o) return;
+  const a = qs[i].position, b = o.position;
+  const r1 = await db.from('exam_questions').update({ position: b }).eq('id', id), r2 = await db.from('exam_questions').update({ position: a }).eq('id', o.id);
+  if (r1.error || r2.error) return toast('Could not reorder.', true); await loadLineage();
+}
+function stMeta() {
+  const m = examMeta();
+  openModal('Exam details', `<div class="field"><label>Intro shown above the questions</label><textarea id="smI" class="inp">${esc(m.intro)}</textarea></div>
+    <div class="field"><label>Due date (shown to students)</label><input id="smD" class="inp" value="${esc(m.due)}" placeholder="e.g. January 15, 2027"></div><button id="smGo" class="btn btn-gold" style="width:100%">Save</button>`);
+  $('smGo').onclick = async () => { const r = await db.from('site_settings').upsert({ key: examKey(), value: { intro: $('smI').value.trim(), due: $('smD').value.trim() } }); if (r.error) return toast('Could not save: ' + r.error.message, true); closeModal(); toast('Saved.'); await loadLineage(); };
+}
 
 /* ---------------- Scroll animation ---------------- */
 $('sealBtn').addEventListener('click', () => {
