@@ -756,6 +756,7 @@ async function loadLineage() {
   const { data: tl } = await db.from('titles').select('*'); state.titles = tl || [];
   const { data: ss } = await db.from('site_settings').select('*'); state.settings = {}; (ss || []).forEach(x => { state.settings[x.key] = x.value; });
   const { data: eq } = await db.from('exam_questions').select('*').order('position'); state.questions = eq || [];
+  const { data: gt } = await db.from('glossary_terms').select('*').order('sort_order'); state.terms = gt || [];
   if ($('view-path') && !$('view-path').classList.contains('hidden')) renderPath();
   if ($('view-study') && !$('view-study').classList.contains('hidden')) renderStudy();
   state.roster = studs || [];
@@ -1449,10 +1450,10 @@ function linkBtn(q) {
   else if (q.link_kind === 'path') label = 'Look in The Path: ' + q.link_ref; else label = 'Look in the Lineage Scroll';
   return `<button class="btn btn-ghost btn-sm" data-ql="${q.id}">📍 ${esc(label)}</button>`;
 }
-function renderStudy() {
-  if (!$('studyBody')) return;
+function renderExam() {
+  if (!$('studyPane')) return;
   const adm = !!state.isAdmin, qs = studyQs(), notes = studyStore.get(), m = examMeta(), done = qs.filter(q => (notes[q.id] || {}).done).length;
-  $('studyBody').innerHTML = `<div class="panel pcard"><h3>${esc(studySash)} Written Exam</h3>
+  $('studyPane').innerHTML = `<div class="panel pcard"><h3>${esc(studySash)} Written Exam</h3>
     <p>${esc(m.intro)}${m.due ? ` <b>Due: ${esc(m.due)}</b>` : ''}</p>
     <p class="hint">${qs.length} questions · ${done} marked answered on this device. Your notes are saved only on this device.</p>
     <div class="toolbox"><button class="btn btn-ghost btn-sm" id="stPrint">🖨 Print the exam</button>${adm ? '<button class="btn btn-gold btn-sm" id="stAdd">＋ Add question</button><button class="btn btn-ghost btn-sm" id="stMeta">✎ Exam details</button>' : ''}</div></div>
@@ -1465,7 +1466,7 @@ function renderStudy() {
   <div class="panel pcard"><h3>Keep studying</h3><p>Every answer starts with the lineage and the curriculum.</p>
     <div class="toolbox"><button class="btn btn-ghost btn-sm" data-go="lineage">📜 Lineage Scroll</button><button class="btn btn-ghost btn-sm" data-go="path">🥋 The Path</button></div>
     <p class="hint" style="margin-top:10px">More study tools are coming: flashcards, a glossary of terms, and exams for other sashes.</p></div>`;
-  const B = $('studyBody');
+  const B = $('studyPane');
   B.querySelectorAll('.st-note').forEach(t => t.oninput = () => { const s = studyStore.get(); s[t.dataset.id] = { ...(s[t.dataset.id] || {}), note: t.value }; studyStore.set(s); });
   B.querySelectorAll('.st-done').forEach(c => c.onchange = () => { const s = studyStore.get(); s[c.dataset.id] = { ...(s[c.dataset.id] || {}), done: c.checked }; studyStore.set(s); renderStudy(); });
   B.querySelectorAll('[data-ql]').forEach(b => b.onclick = () => { const q = (state.questions || []).find(x => x.id === b.dataset.ql); if (!q) return;
@@ -1474,6 +1475,82 @@ function renderStudy() {
   B.querySelectorAll('[data-sq]').forEach(b => b.onclick = () => b.dataset.sq === 'edit' ? stEdit(b.dataset.id) : stMove(b.dataset.id, b.dataset.sq === 'up' ? -1 : 1));
   $('stPrint').onclick = printExam; if ($('stAdd')) $('stAdd').onclick = () => stEdit(null); if ($('stMeta')) $('stMeta').onclick = stMeta;
 }
+/* ---------------- Study: terminology, flashcards, quiz ---------------- */
+let studyView = 'exam', termQ = '', cardDeck = null, cardIdx = 0, cardFlip = false, quiz = null;
+const shuffle = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(x => x[1]);
+const termList = () => (state.terms || []).slice().sort((a, b) => a.sort_order - b.sort_order);
+const termCats = () => [...new Set(termList().map(t => t.category))];
+function renderStudy() {
+  if (!$('studyBody')) return;
+  const tabs = [['exam', '📝 Written Exam'], ['terms', '📖 Terminology'], ['cards', '🃏 Flashcards'], ['quiz', '🎯 Quiz']];
+  $('studyBody').innerHTML = `<div class="seg" style="margin-bottom:14px;flex-wrap:wrap">${tabs.map(([k, l]) => `<button data-sv="${k}" class="${studyView === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="studyPane"></div>`;
+  $('studyBody').querySelectorAll('[data-sv]').forEach(b => b.onclick = () => { studyView = b.dataset.sv; if (studyView === 'cards') cardDeck = null; if (studyView === 'quiz') quiz = null; renderStudy(); });
+  ({ exam: renderExam, terms: renderTerms, cards: renderCards, quiz: renderQuiz })[studyView]();
+}
+function renderTerms() {
+  const adm = !!state.isAdmin, q = termQ.trim().toLowerCase();
+  const L = termList().filter(t => !q || (t.term + ' ' + t.meaning + ' ' + (t.note || '') + ' ' + t.category).toLowerCase().includes(q));
+  const fam = [['Sifu', 'your teacher', 11], ['Si-Gung', 'your teacher’s teacher', 10], ['Si-Tai-Gung', 'your teacher’s teacher’s teacher', 9], ['Si-Jo of Hung Gar', 'founder of the style', 2]];
+  $('studyPane').innerHTML = `<div class="panel pcard"><h3>Kung Fu Terminology</h3><p>The words we use on the floor. Search, flip through the flashcards, or quiz yourself.</p>
+    <input id="tmQ" class="inp" placeholder="Search terms…" value="${esc(termQ)}" autocomplete="off">${adm ? '<div class="toolbox" style="margin-top:8px"><button class="btn btn-gold btn-sm" id="tmAdd">＋ Add term</button></div>' : ''}</div>
+  ${q ? '' : `<div class="panel pcard"><h3>In our family</h3><p class="hint">For students of Sifu Kelan. Tap a name to read about them.</p>${fam.map(([t, d, g]) => { const m = GENERATIONS.find(x => x.gen === g); return m ? `<div class="statrow"><span><b>${t}</b> · ${d}</span><button class="btn btn-ghost btn-sm" data-fg="${g}">${esc(m.name.replace(/^Sifu /, ''))}</button></div>` : ''; }).join('')}</div>`}
+  ${termCats().map(c => { const items = L.filter(t => t.category === c); return items.length ? `<div class="panel pcard"><h3>${esc(c)}</h3>${items.map(t => `<div class="statrow"><span><b>${esc(t.term)}</b> — ${esc(t.meaning)}${t.note ? ` <span class="hint">· ${esc(t.note)}</span>` : ''}${t.published ? '' : ' <span class="badge">hidden</span>'}</span>${adm ? `<button class="icon-btn" data-te="${t.id}" aria-label="Edit">✎</button>` : ''}</div>`).join('')}</div>` : ''; }).join('') || '<div class="panel pcard"><p class="hint">No terms match.</p></div>'}`;
+  const i = $('tmQ'); i.oninput = () => { termQ = i.value; renderTerms(); const n = $('tmQ'); n.focus(); n.setSelectionRange(termQ.length, termQ.length); };
+  $('studyPane').querySelectorAll('[data-fg]').forEach(b => b.onclick = () => openGenModal(GENERATIONS.find(g => g.gen === +b.dataset.fg)));
+  $('studyPane').querySelectorAll('[data-te]').forEach(b => b.onclick = () => tmEdit(b.dataset.te));
+  if ($('tmAdd')) $('tmAdd').onclick = () => tmEdit(null);
+}
+function renderCards() {
+  if (!cardDeck) { cardDeck = shuffle(termList().filter(t => t.published)); cardIdx = 0; cardFlip = false; }
+  const n = cardDeck.length;
+  if (!n) { $('studyPane').innerHTML = '<div class="panel pcard"><p class="hint">No terms yet.</p></div>'; return; }
+  const t = cardDeck[cardIdx % n];
+  $('studyPane').innerHTML = `<div class="panel pcard" style="text-align:center"><div class="hint">${cardIdx % n + 1} / ${n} · ${esc(t.category)}</div>
+    <button id="fcCard" class="panel" style="width:100%;min-height:160px;margin:10px 0;cursor:pointer;font:600 26px Cinzel,serif;color:var(--gold-bright);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px">${cardFlip ? `${esc(t.meaning)}${t.note ? `<span class="hint" style="font:400 14px Inter,sans-serif">${esc(t.note)}</span>` : ''}` : esc(t.term)}</button>
+    <div class="hint">${cardFlip ? 'Tap the card to see the term again' : 'Tap the card to see the meaning'}</div>
+    <div class="toolbox" style="justify-content:center;margin-top:10px"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Back</button><button class="btn btn-gold btn-sm" id="fcNext">Next ▶</button><button class="btn btn-ghost btn-sm" id="fcShuf">🔀 Shuffle</button></div></div>`;
+  $('fcCard').onclick = () => { cardFlip = !cardFlip; renderCards(); };
+  $('fcNext').onclick = () => { cardIdx = (cardIdx + 1) % n; cardFlip = false; renderCards(); };
+  $('fcPrev').onclick = () => { cardIdx = (cardIdx - 1 + n) % n; cardFlip = false; renderCards(); };
+  $('fcShuf').onclick = () => { cardDeck = null; renderCards(); };
+}
+function renderQuiz() {
+  const pool = termList().filter(t => t.published);
+  if (pool.length < 4) { $('studyPane').innerHTML = '<div class="panel pcard"><p class="hint">The quiz needs at least four terms.</p></div>'; return; }
+  if (!quiz) quiz = { i: 0, score: 0, picked: null, qs: shuffle(pool).slice(0, 8).map(t => {
+    const seen = new Set([t.meaning]), opts = [t];
+    [...shuffle(pool.filter(x => x.category === t.category)), ...shuffle(pool)].forEach(x => { if (opts.length < 4 && !seen.has(x.meaning)) { seen.add(x.meaning); opts.push(x); } });
+    return { t, opts: shuffle(opts) }; }) };
+  if (quiz.i >= quiz.qs.length) {
+    $('studyPane').innerHTML = `<div class="panel pcard" style="text-align:center"><h3>Quiz complete</h3><div style="font:700 34px Cinzel,serif;color:var(--gold-bright)">${quiz.score} / ${quiz.qs.length}</div><p>${quiz.score === quiz.qs.length ? 'Perfect. Honor to the lineage!' : 'Good work. Play again to sharpen up.'}</p><button class="btn btn-gold" id="qzAgain">Play again</button></div>`;
+    $('qzAgain').onclick = () => { quiz = null; renderQuiz(); }; return;
+  }
+  const q = quiz.qs[quiz.i];
+  $('studyPane').innerHTML = `<div class="panel pcard"><div class="hint">Question ${quiz.i + 1} of ${quiz.qs.length} · score ${quiz.score}</div>
+    <p style="font:600 22px Cinzel,serif;margin:10px 0">What does “${esc(q.t.term)}” mean?</p>
+    ${q.opts.map((o, k) => { const right = o === q.t, picked = quiz.picked === k; const st = quiz.picked == null ? '' : right ? 'border-color:#2f9e57;background:rgba(47,158,87,.15)' : picked ? 'border-color:#c0392b;background:rgba(192,57,43,.15)' : 'opacity:.6';
+      return `<button class="panel" data-qa="${k}" style="display:block;width:100%;text-align:left;margin:6px 0;padding:12px;cursor:pointer;${st}">${esc(o.meaning)}</button>`; }).join('')}
+    ${quiz.picked != null ? `<p class="hint" style="margin-top:8px">${q.opts[quiz.picked] === q.t ? '✔ Correct.' : '✖ Not quite: ' + esc(q.t.term) + ' means ' + esc(q.t.meaning) + '.'}${q.t.note ? ' (' + esc(q.t.note) + ')' : ''}</p><button class="btn btn-gold btn-sm" id="qzNext">${quiz.i + 1 < quiz.qs.length ? 'Next ▶' : 'See my score'}</button>` : ''}</div>`;
+  $('studyPane').querySelectorAll('[data-qa]').forEach(b => b.onclick = () => { if (quiz.picked != null) return; quiz.picked = +b.dataset.qa; if (q.opts[quiz.picked] === q.t) quiz.score++; renderQuiz(); });
+  if ($('qzNext')) $('qzNext').onclick = () => { quiz.i++; quiz.picked = null; renderQuiz(); };
+}
+function tmEdit(id) {
+  const t = id ? (state.terms || []).find(x => x.id === id) : { category: termCats()[0] || 'Family & Titles', term: '', meaning: '', note: '', published: true }; if (!t) return;
+  openModal(id ? 'Edit term' : 'Add term', `<div class="field"><label>Group</label><input id="tgC" class="inp" list="tgCats" value="${esc(t.category)}"><datalist id="tgCats">${termCats().map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+    <div class="form-row"><div class="field"><label>Term</label><input id="tgT" class="inp" value="${esc(t.term)}"></div><div class="field"><label>Meaning</label><input id="tgM" class="inp" value="${esc(t.meaning)}"></div></div>
+    <div class="field"><label>Note (optional)</label><input id="tgN" class="inp" value="${esc(t.note || '')}"></div>
+    <label class="ro-lab"><input type="checkbox" id="tgP" ${t.published ? 'checked' : ''}> Visible to everyone</label>
+    <div style="display:flex;gap:8px;margin-top:12px"><button id="tgGo" class="btn btn-gold" style="flex:1">Save</button>${id ? '<button id="tgDel" class="btn btn-crimson btn-sm">Delete</button>' : ''}</div>`);
+  $('tgGo').onclick = async () => {
+    const rec = { category: $('tgC').value.trim(), term: $('tgT').value.trim(), meaning: $('tgM').value.trim(), note: $('tgN').value.trim() || null, published: $('tgP').checked };
+    if (!rec.category || !rec.term || !rec.meaning) return toast('Group, term and meaning are required.', true);
+    const inCat = termList().filter(x => x.category === rec.category), last = Math.max(0, ...inCat.map(x => x.sort_order), ...(inCat.length ? [] : termList().map(x => x.sort_order)));
+    const res = id ? await db.from('glossary_terms').update(rec).eq('id', id) : await db.from('glossary_terms').insert({ ...rec, sort_order: last + 10 });
+    if (res.error) return toast('Could not save: ' + res.error.message, true); closeModal(); toast('Saved.'); cardDeck = null; quiz = null; await loadLineage();
+  };
+  if (id) $('tgDel').onclick = async () => { if (!confirm('Delete this term?')) return; const r = await db.from('glossary_terms').delete().eq('id', id); if (r.error) return toast('Could not delete: ' + r.error.message, true); closeModal(); toast('Deleted.'); cardDeck = null; quiz = null; await loadLineage(); };
+}
+
 function printExam() {
   const qs = studyQs(), m = examMeta(), w = window.open('', '_blank'); if (!w) return toast('Please allow pop-ups to print.', true);
   w.document.write(`<html><head><title>${esc(studySash)} Written Exam</title><style>body{font:16px Georgia,serif;max-width:720px;margin:30px auto;line-height:1.5}h1{text-align:center;font-size:22px}.q{margin:20px 0 6px}.ln{border-bottom:1px solid #999;height:28px}</style></head><body><h1>Hung Gar ${esc(studySash)} Written Exam</h1><p style="text-align:center">${esc(m.intro)}${m.due ? ' Due: ' + esc(m.due) : ''}</p><p>Name: ______________________ &nbsp; Date: ____________</p>${qs.map((q, i) => `<div class="q"><b>${i + 1}.</b> ${esc(q.question)}</div><div class="ln"></div><div class="ln"></div><div class="ln"></div>`).join('')}</body></html>`);
